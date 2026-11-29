@@ -67,7 +67,7 @@ openApiGenerate {
     // Only the endpoints the app uses; the rest of the API is the web dashboard's.
     // No ApiClient or adapters: the app builds its own Retrofit. CollectionFormats is the one
     // support file the generated interfaces import.
-    globalProperties = mapOf("apis" to "Auth,Checklists,Orders", "models" to "", "supportingFiles" to "CollectionFormats.kt")
+    globalProperties = mapOf("apis" to "Auth,Checklists,Orders,Receipts,Inventory", "models" to "", "supportingFiles" to "CollectionFormats.kt")
     generateApiTests = false
     generateModelTests = false
 }
@@ -100,6 +100,17 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
+
+    // Scan: CameraX through its controller (preview, focus and capture in one object), and Coil
+    // to show the receipt photo from its presigned URL. coil-svg because the demo seed's
+    // receipts are drawn as SVG.
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.exifinterface)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network)
+    implementation(libs.coil.svg)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

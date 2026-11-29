@@ -13,6 +13,8 @@ import dev.dineos.app.data.Session
 import dev.dineos.app.ui.LoginScreen
 import dev.dineos.app.ui.LoginViewModel
 import dev.dineos.app.ui.OrdersViewModel
+import dev.dineos.app.ui.ReceiptsViewModel
+import dev.dineos.app.ui.ReviewViewModel
 import dev.dineos.app.ui.AppShell
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
@@ -25,6 +27,8 @@ class MainActivity : ComponentActivity() {
     private val login: LoginViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
     private val orders: OrdersViewModel by viewModels()
+    private val receipts: ReceiptsViewModel by viewModels()
+    private val review: ReviewViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +45,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     !loaded -> Unit
                     tokens == null -> LoginScreen(login)
-                    else -> AppShell(today, orders)
+                    else -> AppShell(today, orders, receipts, review)
                 }
             }
         }

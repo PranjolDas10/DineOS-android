@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Not required: a phone without a camera still picks invoice photos from the gallery. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- allowBackup off: the database holds restaurant data, and the saved tokens are useless
          without this phone's Keystore key anyway. -->

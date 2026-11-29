@@ -12,7 +12,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.dineos.api.AuthApi
 import dev.dineos.api.ChecklistsApi
+import dev.dineos.api.InventoryApi
 import dev.dineos.api.OrdersApi
+import dev.dineos.api.ReceiptsApi
+import dev.dineos.app.data.AddUploads
+import dev.dineos.app.data.ConfirmApi
+import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
 import dev.dineos.app.BuildConfig
 import dev.dineos.app.data.AppDatabase
@@ -34,8 +39,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.io.File
 import java.time.Clock
 import java.util.UUID
+import javax.inject.Named
 import javax.inject.Singleton
 
 /** The generated models mark UUID fields @Contextual: this is the serializer they look up. */
@@ -61,9 +68,12 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun retrofit(session: Session): Retrofit {
+    fun http(): OkHttpClient = OkHttpClient()
+
+    @Provides
+    @Singleton
+    fun retrofit(session: Session, bare: OkHttpClient): Retrofit {
         val baseUrl = BuildConfig.API_URL.toHttpUrl()
-        val bare = OkHttpClient()
         // Sharing the bare client's connection pool: one pool, two configurations.
         val client = bare.newBuilder()
             .addInterceptor(BearerInterceptor(session))
@@ -90,14 +100,34 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun receiptsApi(retrofit: Retrofit): ReceiptsApi = retrofit.create(ReceiptsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun inventoryApi(retrofit: Retrofit): InventoryApi = retrofit.create(InventoryApi::class.java)
+
+    @Provides
+    @Singleton
+    fun confirmApi(retrofit: Retrofit): ConfirmApi = retrofit.create(ConfirmApi::class.java)
+
+    /** Queued receipt photos: app-private, so no storage permission and no other app sees them. */
+    @Provides
+    @Named("receipt-photos")
+    fun receiptPhotos(@ApplicationContext context: Context): File = File(context.filesDir, "receipts")
+
+    @Provides
+    @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()
 
     @Provides
     fun orderDao(db: AppDatabase): OrderDao = db.orders()
+
+    @Provides
+    fun uploadDao(db: AppDatabase): UploadDao = db.uploads()
 
     /** "Today" and its midnight come from the phone's clock and zone; the phone is at the
      * restaurant. A test passes a fixed clock instead. */
