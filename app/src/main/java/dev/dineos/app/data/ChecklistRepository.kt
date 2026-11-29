@@ -66,19 +66,15 @@ class ChecklistRepository @Inject constructor(
         try {
             // Push first, so the list pulled afterwards already includes these ops.
             for ((runId, ops) in dao.pending().groupBy { it.runId }) {
-                val body = ChecksIn(ops.map { CheckIn(id = UUID.fromString(it.id), itemId = UUID.fromString(it.itemId), checkedAt = it.checkedAt, checked = it.checked) })
-                val reply = api.recordChecks(UUID.fromString(runId), body)
-                // 404 or 422: the run or the item is gone on the server. No retry can fix that,
-                // so the ops are dropped instead of blocking everything queued behind them, and
-                // so are their photos, which would otherwise wait forever for a check that
-                // will never exist.
-                val ids = ops.map { it.id }
-                when {
-                    reply.isSuccessful -> Unit
-                    reply.code() == 404 || reply.code() == 422 -> forgetPhotos(ids)
-                    else -> throw IOException("HTTP ${reply.code()}")
+                // 404 or 422: the run or an item is gone on the server. No retry can fix that, so
+                // those ops are dropped instead of blocking everything queued behind them, and so
+                // are their photos, which would otherwise wait forever for a check that will
+                // never exist. A refused batch is resent op by op: one bad op drops alone.
+                val pushed = pushOps(ops, setOf(404, 422)) { batch ->
+                    api.recordChecks(UUID.fromString(runId), ChecksIn(batch.map { CheckIn(id = UUID.fromString(it.id), itemId = UUID.fromString(it.itemId), checkedAt = it.checkedAt, checked = it.checked) }))
                 }
-                dao.delete(ids)
+                forgetPhotos(pushed.dropped.map { it.id })
+                dao.delete(pushed.settled.map { it.id })
             }
             // After the checks, because the server only takes a photo for a check it has.
             val waiting = sendPhotos()

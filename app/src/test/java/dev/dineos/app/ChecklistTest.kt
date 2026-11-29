@@ -164,3 +164,51 @@ class CheckPhotoSyncTest {
         assertFalse(folder.root.resolve("${check.id}.jpg").exists())
     }
 }
+
+/** A run's queued checks when the server refuses the batch. */
+class CheckBatchTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val api = mockk<ChecklistsApi>()
+    private val dao = mockk<ChecklistDao>(relaxed = true)
+    private val run = UUID(1, 1).toString()
+    private fun op(n: Long) = PendingCheck(UUID(7, n).toString(), run, UUID(2, n).toString(), true, "2026-11-15T03:00:00Z")
+    private val ops = listOf(op(1), op(2), op(3))
+
+    @Before
+    fun setUp() {
+        coEvery { dao.pending() } returns ops
+        coEvery { dao.photos() } returns emptyList()
+        coEvery { api.today() } returns Response.success(Today(date = "2026-11-15", runs = emptyList()))
+    }
+
+    @Test
+    fun `one check the server refuses is dropped alone, with its photo`() = runTest {
+        coEvery { api.recordChecks(any(), any()) } answers {
+            val sent = secondArg<dev.dineos.api.model.ChecksIn>().checks
+            // The batch is refused because of the second check; sent alone, the others go through.
+            if (sent.any { it.id.toString() == ops[1].id }) Response.error(422, "".toResponseBody()) else Response.success(mockk<RunOut>())
+        }
+        folder.newFile("${ops[1].id}.jpg")
+        folder.newFile("${ops[0].id}.jpg")
+
+        assertTrue(ChecklistRepository(api, dao, mockk(relaxed = true), OkHttpClient(), folder.root).sync())
+
+        // The batch, then each op once.
+        coVerify(exactly = 4) { api.recordChecks(any(), any()) }
+        coVerify { dao.deletePhotos(listOf(ops[1].id)) } // only the refused op's photo is forgotten
+        coVerify { dao.delete(match { it.toSet() == ops.map { o -> o.id }.toSet() }) }
+        assertFalse(folder.root.resolve("${ops[1].id}.jpg").exists())
+        assertTrue(folder.root.resolve("${ops[0].id}.jpg").exists())
+    }
+
+    @Test
+    fun `a failure that isn't a refusal keeps every check queued`() = runTest {
+        coEvery { api.recordChecks(any(), any()) } returns Response.error(500, "".toResponseBody())
+
+        val repo = ChecklistRepository(api, dao, mockk(relaxed = true), OkHttpClient(), folder.root)
+
+        assertFalse(repo.sync())
+        assertTrue(repo.offline.value)
+        coVerify(exactly = 0) { dao.delete(any()) }
+    }
+}

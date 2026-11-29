@@ -12,6 +12,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import retrofit2.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,6 +36,36 @@ class SyncScheduler @Inject constructor(private val work: WorkManager) {
         // the extra runs find empty queues and just re-pull.
         work.enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
+}
+
+/** What a push settled: [accepted] are stored on the server, [dropped] were refused for good. */
+class Pushed<T>(val accepted: List<T>, val dropped: List<T>) {
+    val settled get() = accepted + dropped
+}
+
+/** Sends [ops] in batches of 500 (the API's limit). When a batch is refused with one of
+ * [refusals] (a 422: one op in it can't be stored, say its ingredient was deleted), the batch is
+ * sent one op at a time, so only the op the server refuses is dropped, not everything queued with
+ * it. Any other failure throws [IOException] and nothing after it is sent: the ops stay queued. */
+suspend fun <T> pushOps(ops: List<T>, refusals: Set<Int>, send: suspend (List<T>) -> Response<*>): Pushed<T> {
+    val accepted = mutableListOf<T>()
+    val dropped = mutableListOf<T>()
+    for (batch in ops.chunked(500)) {
+        val reply = send(batch)
+        when {
+            reply.isSuccessful -> accepted += batch
+            reply.code() in refusals -> for (op in batch) {
+                val one = send(listOf(op))
+                when {
+                    one.isSuccessful -> accepted += op
+                    one.code() in refusals -> dropped += op
+                    else -> throw IOException("HTTP ${one.code()}")
+                }
+            }
+            else -> throw IOException("HTTP ${reply.code()}")
+        }
+    }
+    return Pushed(accepted, dropped)
 }
 
 @HiltWorker

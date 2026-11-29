@@ -232,6 +232,9 @@ interface StockWriteApi {
     suspend fun waste(@Body body: WastesBody): Response<Unit>
 }
 
+// 422: the entry can't be stored (its ingredient was deleted); no retry can fix that.
+private val REFUSED = setOf(422)
+
 /** Stock on hand, offline-first like the checklist: the screen reads Room only; a count or a
  * waste entry lands there and queues; [sync] sends the queues and pulls the levels. */
 @Singleton
@@ -274,7 +277,7 @@ class StockRepository @Inject constructor(
     suspend fun sync(): Boolean = lock.withLock {
         try {
             val counts = dao.pendingCounts()
-            val sentCounts = push(counts) { batch -> write.counts(CountsBody(batch.map { CountBody(it.id, it.ingredientId, it.countedQty, it.countedAt) })) }
+            val sentCounts = pushOps(counts, REFUSED) { batch -> write.counts(CountsBody(batch.map { CountBody(it.id, it.ingredientId, it.countedQty, it.countedAt) })) }
             var waiting = false
             val ready = dao.pendingWaste().mapNotNull { w ->
                 try {
@@ -284,13 +287,13 @@ class StockRepository @Inject constructor(
                     null
                 }
             }
-            val sentWaste = push(ready) { batch ->
+            val sentWaste = pushOps(ready, REFUSED) { batch ->
                 write.waste(WastesBody(batch.map { WasteBody(it.id, it.ingredientId, it.quantity, it.reason, it.note, it.objectKey, it.occurredAt) }))
             }
             val reply = api.listStock()
             val levels = reply.body() ?: throw IOException("HTTP ${reply.code()}")
-            dao.settle(levels.map { it.toRow() }, sentCounts.map { it.id }, sentWaste.map { it.id })
-            sentWaste.forEach { photoFile(it.id).delete() }
+            dao.settle(levels.map { it.toRow() }, sentCounts.settled.map { it.id }, sentWaste.settled.map { it.id })
+            sentWaste.settled.forEach { photoFile(it.id).delete() }
             _offline.value = false
             !waiting
         } catch (_: IOException) {
@@ -310,24 +313,5 @@ class StockRepository @Inject constructor(
         val key = uploadPhoto(http, file) { api.wasteUploadUrl(JpegUpload) }
         dao.wasteStored(w.id, key)
         return w.copy(objectKey = key)
-    }
-
-    /** Sends [ops] in batches and returns the ones the server has settled. A 422 means one op
-     * in the batch can't be stored (its ingredient was deleted, say); the batch is then sent
-     * one op at a time so only that op is dropped, not everything queued with it. */
-    private suspend fun <T> push(ops: List<T>, send: suspend (List<T>) -> Response<Unit>): List<T> {
-        val settled = mutableListOf<T>()
-        for (batch in ops.chunked(500)) { // the API's batch limit
-            val reply = send(batch)
-            when {
-                reply.isSuccessful -> settled += batch
-                reply.code() == 422 -> for (op in batch) {
-                    val one = send(listOf(op))
-                    if (one.isSuccessful || one.code() == 422) settled += op else throw IOException("HTTP ${one.code()}")
-                }
-                else -> throw IOException("HTTP ${reply.code()}")
-            }
-        }
-        return settled
     }
 }
