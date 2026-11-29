@@ -73,8 +73,9 @@ class TokenRefresher(
                 null
             }
             // OkHttp runs this on its own thread, never the main one, so blocking here is fine.
-            runBlocking { session.set(tokens) }
-            return tokens
+            // Not written (and not retried) if the owner signed out while this was in flight.
+            val current = runBlocking { session.replace(refreshToken, tokens) }
+            return tokens.takeIf { current }
         }
     }
 }

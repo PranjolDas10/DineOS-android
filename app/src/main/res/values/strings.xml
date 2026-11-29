@@ -44,8 +44,41 @@
     <string name="scan_empty_body">Until it does, upload invoice photos under Receipts on the dashboard. They show up for review there.</string>
     <string name="count_empty_title">Stock counts aren\'t on the phone yet</string>
     <string name="count_empty_body">Counting here will work offline, like the closing checklist, and sync when there is a connection.</string>
-    <string name="orders_empty_title">The order feed isn\'t on the phone yet</string>
-    <string name="orders_empty_body">Today\'s orders from every channel are on the dashboard\'s Orders page.</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="channel_all">All</string>
+    <string name="channel_ubereats">Uber Eats</string>
+    <string name="channel_doordash">DoorDash</string>
+    <string name="channel_pickup">Pickup</string>
+    <string name="channel_dine_in">Dine-in</string>
+    <string name="channel_takeout">Takeout</string>
+    <string name="orders_today">Today</string>
+    <string name="orders_yesterday">Yesterday</string>
+    <string name="orders_previous_day">Previous day</string>
+    <string name="orders_next_day">Next day</string>
+    <string name="orders_pick_day">Pick a day</string>
+    <string name="orders_pick_confirm">Show day</string>
+    <plurals name="orders_count">
+        <item quantity="one">%d order</item>
+        <item quantity="other">%d orders</item>
+    </plurals>
+    <plurals name="orders_cancelled_note">
+        <item quantity="one">Not counting %d cancelled order</item>
+        <item quantity="other">Not counting %d cancelled orders</item>
+    </plurals>
+    <string name="orders_offline">Offline. Showing the orders saved on this phone.</string>
+    <string name="orders_none">No orders on this day.</string>
+    <string name="orders_none_offline">Offline, and this day isn\'t saved on the phone. The last day you opened is.</string>
+    <string name="orders_open">Show order</string>
+    <string name="orders_line_meta">%1$s · #%2$s</string>
+    <string name="orders_cancelled">Cancelled</string>
+    <string name="orders_cancelled_detail">Cancelled. Not counted in the day\'s total.</string>
+    <string name="orders_items_failed">Couldn\'t load the items. They need a connection.</string>
+    <string name="orders_item">%1$s × %2$s</string>
+    <string name="orders_subtotal">Subtotal</string>
+    <string name="orders_tax">Tax</string>
+    <string name="orders_tip">Tip</string>
+    <string name="orders_total">Total</string>
     <string name="more_sync">Sync</string>
 
     <string name="menu_sign_out">Sign out</string>

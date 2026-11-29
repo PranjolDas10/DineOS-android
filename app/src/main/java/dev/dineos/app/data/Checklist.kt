@@ -85,17 +85,12 @@ abstract class ChecklistDao {
         clearItems()
         insert(merge(server, pending()))
     }
-
-    @Transaction
-    open suspend fun clearAll() {
-        clearItems()
-        delete(pending().map { it.id })
-    }
 }
 
-@Database(entities = [ItemRow::class, PendingCheck::class], version = 1, exportSchema = false)
+@Database(entities = [ItemRow::class, PendingCheck::class, OrderRow::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun checklist(): ChecklistDao
+    abstract fun orders(): OrderDao
 }
 
 private val random = SecureRandom()

@@ -11,10 +11,12 @@ import dev.dineos.api.AuthApi
 import dev.dineos.api.model.LoginIn
 import dev.dineos.api.model.RefreshIn
 import dev.dineos.app.R
+import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.Tokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
@@ -103,6 +106,7 @@ class TodayViewModel @Inject constructor(
     private val repository: ChecklistRepository,
     private val auth: AuthApi,
     private val session: Session,
+    private val db: AppDatabase,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
 
@@ -138,7 +142,9 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch {
             repository.sync()
             val refresh = session.tokens.value?.refresh
-            repository.clear()
+            // Every cached table, not only the checklist: the next person to sign in on this
+            // phone must not see this restaurant's orders.
+            withContext(Dispatchers.IO) { db.clearAllTables() }
             session.set(null)
             // Best effort: revoking server-side needs a network; signing out here must not.
             if (refresh != null) runCatching { auth.logout(RefreshIn(refresh)) }
