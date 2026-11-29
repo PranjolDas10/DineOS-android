@@ -1,30 +1,24 @@
 package dev.dineos.app.data
 
-import android.content.Context
-import androidx.hilt.work.HiltWorker
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 import dev.dineos.api.ChecklistsApi
 import dev.dineos.api.model.CheckIn
 import dev.dineos.api.model.ChecksIn
+import dev.dineos.api.model.PhotoIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
+import okhttp3.OkHttpClient
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /** Today's checklists, offline-first: the screen only ever reads the local database. A tap
@@ -33,39 +27,41 @@ import javax.inject.Singleton
 class ChecklistRepository @Inject constructor(
     private val api: ChecklistsApi,
     private val dao: ChecklistDao,
-    private val work: WorkManager,
+    private val scheduler: SyncScheduler,
+    private val http: OkHttpClient, // no auth: the presigned URL is the credential
+    @param:Named("photos") private val photos: File,
 ) {
     private val lock = Mutex()
     private val _offline = MutableStateFlow(false)
 
     val items: Flow<List<ItemRow>> = dao.items()
-    val pendingCount: Flow<Int> = dao.pendingCount()
+
+    /** Unsent check-offs plus unsent photos: both are work that only this phone holds. */
+    val pendingCount: Flow<Int> = combine(dao.pendingCount(), dao.photoCount(), Int::plus)
 
     /** True after a sync that couldn't reach the server, until one does. */
     val offline: StateFlow<Boolean> = _offline
 
     suspend fun check(row: ItemRow, checked: Boolean) {
         dao.check(PendingCheck(uuid7().toString(), row.runId, row.itemId, checked, Instant.now().toString()))
-        requestSync()
+        scheduler.request()
     }
 
-    /** Hands the queue to WorkManager, which runs it when there is a network, retries with
-     * backoff, and survives the app being closed or the phone restarting. */
-    fun requestSync() {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
-            .build()
-        // Append, not KEEP: [sync] reads the queue once when it starts, so a tap made while one
-        // is running would never be sent if KEEP dropped the new request. A burst of taps chains
-        // a few runs instead, which costs nothing: sync is idempotent and holds a lock, so the
-        // extra runs find an empty queue and just re-pull the list.
-        work.enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    /** Checks the item off with a photo as proof. The photo is kept on the phone until the
+     * server has it, so proof taken in a basement with no signal still arrives. */
+    suspend fun prove(row: ItemRow, open: () -> InputStream) {
+        val id = uuid7().toString()
+        savePhoto(open, photo(id))
+        dao.prove(PendingCheck(id, row.runId, row.itemId, true, Instant.now().toString()), PendingPhoto(id, row.runId, row.itemId))
+        scheduler.request()
     }
 
-    /** Push, then pull. False when the server couldn't be reached; nothing is lost, the ops
-     * stay queued. Safe to run twice or concurrently with itself: the server ignores op ids
-     * it has seen, and the lock keeps two runs from interleaving their writes. */
+    private fun photo(checkId: String) = File(photos, "$checkId.jpg")
+
+    /** Push, then pull. False when the server couldn't be reached, or a photo has to wait for
+     * a later run; nothing is lost, the ops stay queued. Safe to run twice or concurrently with
+     * itself: the server ignores op ids it has seen, and the lock keeps two runs from
+     * interleaving their writes. */
     suspend fun sync(): Boolean = lock.withLock {
         try {
             // Push first, so the list pulled afterwards already includes these ops.
@@ -73,33 +69,68 @@ class ChecklistRepository @Inject constructor(
                 val body = ChecksIn(ops.map { CheckIn(id = UUID.fromString(it.id), itemId = UUID.fromString(it.itemId), checkedAt = it.checkedAt, checked = it.checked) })
                 val reply = api.recordChecks(UUID.fromString(runId), body)
                 // 404 or 422: the run or the item is gone on the server. No retry can fix that,
-                // so the ops are dropped instead of blocking everything queued behind them.
-                if (!reply.isSuccessful && reply.code() != 404 && reply.code() != 422) throw IOException("HTTP ${reply.code()}")
-                dao.delete(ops.map { it.id })
+                // so the ops are dropped instead of blocking everything queued behind them, and
+                // so are their photos, which would otherwise wait forever for a check that
+                // will never exist.
+                val ids = ops.map { it.id }
+                when {
+                    reply.isSuccessful -> Unit
+                    reply.code() == 404 || reply.code() == 422 -> forgetPhotos(ids)
+                    else -> throw IOException("HTTP ${reply.code()}")
+                }
+                dao.delete(ids)
             }
+            // After the checks, because the server only takes a photo for a check it has.
+            val waiting = sendPhotos()
             val reply = api.today()
             val today = reply.body() ?: throw IOException("HTTP ${reply.code()}")
             dao.replace(
                 today.runs.flatMap { run ->
                     run.items.mapIndexedNotNull { position, item ->
-                        item.id?.let { ItemRow(run.id.toString(), it.toString(), run.name, run.dueAt, position, item.label, item.checked) }
+                        item.id?.let { ItemRow(run.id.toString(), it.toString(), run.name, run.dueAt, position, item.label, item.checked, item.photoUrl != null) }
                     }
                 },
             )
             _offline.value = false
-            true
+            !waiting
         } catch (_: IOException) {
+            _offline.value = true
+            false
+        } catch (_: SerializationException) {
             _offline.value = true
             false
         }
     }
-}
 
-@HiltWorker
-class SyncWorker @AssistedInject constructor(
-    @Assisted context: Context,
-    @Assisted params: WorkerParameters,
-    private val repository: ChecklistRepository,
-) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = if (repository.sync()) Result.success() else Result.retry()
+    /** Uploads and attaches every queued photo. True if any has to wait for a later run. */
+    private suspend fun sendPhotos(): Boolean {
+        var waiting = false
+        for (p in dao.photos()) {
+            val file = photo(p.checkId)
+            if (!file.exists()) { // app storage cleared: nothing left to send
+                dao.deletePhotos(listOf(p.checkId))
+                continue
+            }
+            val key = p.objectKey ?: uploadPhoto(http, file) { api.checklistUploadUrl(JpegUpload) }.also { dao.photoStored(p.checkId, it) }
+            val reply = api.attachCheckPhoto(UUID.fromString(p.checkId), PhotoIn(key))
+            when {
+                reply.isSuccessful -> {
+                    dao.deletePhotos(listOf(p.checkId))
+                    file.delete()
+                }
+                // The check hasn't reached the server yet: try again on the next run.
+                reply.code() == 404 -> waiting = true
+                // The server won't take it (the item left the checklist): no retry can fix that,
+                // so it is dropped like a check the server refuses.
+                reply.code() == 422 -> forgetPhotos(listOf(p.checkId))
+                else -> throw IOException("HTTP ${reply.code()}")
+            }
+        }
+        return waiting
+    }
+
+    private suspend fun forgetPhotos(checkIds: List<String>) {
+        dao.deletePhotos(checkIds)
+        checkIds.forEach { photo(it).delete() }
+    }
 }

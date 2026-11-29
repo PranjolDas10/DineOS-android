@@ -1,5 +1,6 @@
 package dev.dineos.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -23,6 +24,8 @@ data class ItemRow(
     val position: Int,
     val label: String,
     val checked: Boolean,
+    // A photo proves the latest check: the server's, or one taken here and not yet sent.
+    @ColumnInfo(defaultValue = "0") val photo: Boolean = false,
 )
 
 /** A check or uncheck made on this phone that the server hasn't confirmed yet. `id` is a
@@ -37,12 +40,35 @@ data class PendingCheck(
     val checkedAt: String, // when it happened on the phone, not when it synced
 )
 
+/** Photo proof taken on this phone for check [checkId] (a [PendingCheck] id). The photo is
+ * `<checkId>.jpg` in the app's photo folder. It is sent after its check: the server answers 404
+ * for a photo whose check it hasn't stored yet. */
+@Entity(tableName = "pending_check_photos")
+data class PendingPhoto(
+    @PrimaryKey val checkId: String,
+    val runId: String,
+    val itemId: String,
+    // Set once the photo is in storage: a retry then only repeats the attach, not the upload.
+    val objectKey: String? = null,
+)
+
 /** The server's list with this phone's unsent ops applied on top, oldest first, so a tap made
  * offline doesn't flicker back when a refresh lands before the op has synced. Ops for items
  * the server no longer lists are ignored. */
-fun merge(server: List<ItemRow>, pending: List<PendingCheck>): List<ItemRow> {
-    val latest = pending.sortedBy { it.id }.associate { (it.runId to it.itemId) to it.checked }
-    return server.map { row -> latest[row.runId to row.itemId]?.let { row.copy(checked = it) } ?: row }
+fun merge(server: List<ItemRow>, pending: List<PendingCheck>, photos: List<PendingPhoto> = emptyList()): List<ItemRow> {
+    val latest = pending.sortedBy { it.id }.associateBy { it.runId to it.itemId }
+    val photoIds = photos.mapTo(HashSet()) { it.checkId }
+    val proved = photos.mapTo(HashSet()) { it.runId to it.itemId }
+    return server.map { row ->
+        val key = row.runId to row.itemId
+        when (val op = latest[key]) {
+            // Nothing unsent for the item: the server's word, plus a photo whose check has
+            // synced but which hasn't been attached yet.
+            null -> row.copy(photo = row.photo || key in proved)
+            // The server will show a photo only for the latest check, so the latest op decides.
+            else -> row.copy(checked = op.checked, photo = op.checked && op.id in photoIds)
+        }
+    }
 }
 
 @Dao
@@ -59,7 +85,25 @@ abstract class ChecklistDao {
     @Query("DELETE FROM pending_checks WHERE id IN (:ids)")
     abstract suspend fun delete(ids: List<String>)
 
-    @Query("UPDATE checklist_items SET checked = :checked WHERE runId = :runId AND itemId = :itemId")
+    @Query("SELECT COUNT(*) FROM pending_check_photos")
+    abstract fun photoCount(): Flow<Int>
+
+    @Query("SELECT * FROM pending_check_photos ORDER BY checkId")
+    abstract suspend fun photos(): List<PendingPhoto>
+
+    @Query("UPDATE pending_check_photos SET objectKey = :key WHERE checkId = :checkId")
+    abstract suspend fun photoStored(checkId: String, key: String?)
+
+    @Query("DELETE FROM pending_check_photos WHERE checkId IN (:checkIds)")
+    abstract suspend fun deletePhotos(checkIds: List<String>)
+
+    @Query("UPDATE checklist_items SET checked = 1, photo = 1 WHERE runId = :runId AND itemId = :itemId")
+    protected abstract suspend fun setProved(runId: String, itemId: String)
+
+    @Insert
+    protected abstract suspend fun insert(photo: PendingPhoto)
+
+    @Query("UPDATE checklist_items SET checked = :checked, photo = 0 WHERE runId = :runId AND itemId = :itemId")
     protected abstract suspend fun setChecked(runId: String, itemId: String, checked: Boolean)
 
     @Insert
@@ -78,20 +122,37 @@ abstract class ChecklistDao {
         insert(op)
     }
 
+    /** Photo proof is a fresh check event carrying the photo: it is then the item's latest
+     * check, which is the one the server shows the photo for. Check, photo and screen together. */
+    @Transaction
+    open suspend fun prove(op: PendingCheck, photo: PendingPhoto) {
+        setProved(op.runId, op.itemId)
+        insert(op)
+        insert(photo)
+    }
+
     /** Swap in what the server says, keeping unsent taps on top. One transaction, so the
      * screen never observes the half-way state (or a tap made mid-refresh being lost). */
     @Transaction
     open suspend fun replace(server: List<ItemRow>) {
         clearItems()
-        insert(merge(server, pending()))
+        insert(merge(server, pending(), photos()))
     }
 }
 
-@Database(entities = [ItemRow::class, PendingCheck::class, OrderRow::class, PendingUpload::class], version = 3, exportSchema = false)
+@Database(
+    entities = [
+        ItemRow::class, PendingCheck::class, OrderRow::class, PendingUpload::class,
+        PendingPhoto::class, StockRow::class, PendingCount::class, PendingWaste::class,
+    ],
+    version = 4,
+    exportSchema = false,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun checklist(): ChecklistDao
     abstract fun orders(): OrderDao
     abstract fun uploads(): UploadDao
+    abstract fun stock(): StockDao
 }
 
 private val random = SecureRandom()

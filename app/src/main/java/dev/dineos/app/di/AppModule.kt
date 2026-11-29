@@ -19,6 +19,9 @@ import dev.dineos.app.data.AddUploads
 import dev.dineos.app.data.ConfirmApi
 import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
+import dev.dineos.app.data.AddStock
+import dev.dineos.app.data.StockDao
+import dev.dineos.app.data.StockWriteApi
 import dev.dineos.app.BuildConfig
 import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.BearerInterceptor
@@ -110,6 +113,16 @@ object AppModule {
     @Singleton
     fun confirmApi(retrofit: Retrofit): ConfirmApi = retrofit.create(ConfirmApi::class.java)
 
+    @Provides
+    @Singleton
+    fun stockWriteApi(retrofit: Retrofit): StockWriteApi = retrofit.create(StockWriteApi::class.java)
+
+    /** Queued waste and check-off photos, named by the op they belong to. App-private, like the
+     * receipt photos. */
+    @Provides
+    @Named("photos")
+    fun photos(@ApplicationContext context: Context): File = File(context.filesDir, "photos")
+
     /** Queued receipt photos: app-private, so no storage permission and no other app sees them. */
     @Provides
     @Named("receipt-photos")
@@ -118,7 +131,7 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()
@@ -128,6 +141,9 @@ object AppModule {
 
     @Provides
     fun uploadDao(db: AppDatabase): UploadDao = db.uploads()
+
+    @Provides
+    fun stockDao(db: AppDatabase): StockDao = db.stock()
 
     /** "Today" and its midnight come from the phone's clock and zone; the phone is at the
      * restaurant. A test passes a fixed clock instead. */

@@ -46,15 +46,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -169,7 +171,7 @@ internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
 }
 
 @Composable
-private fun SyncChip(sync: SyncState) {
+internal fun SyncChip(sync: SyncState) {
     val (icon, text, color) = syncStatus(sync)
     Status(
         icon,
@@ -181,7 +183,7 @@ private fun SyncChip(sync: SyncState) {
         Modifier
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(end = 12.dp)
-            .widthIn(max = 160.dp)
+            .widthIn(max = 240.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -191,7 +193,7 @@ private fun SyncChip(sync: SyncState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen(vm: TodayViewModel) {
+fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Refresh whenever the screen appears (also after signing in again), not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
@@ -219,7 +221,7 @@ fun TodayScreen(vm: TodayViewModel) {
                 }
                 for (run in ui.runs) {
                     item(key = run.id) { RunHeader(run) }
-                    items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { vm.toggle(row) }) }
+                    items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { vm.toggle(row) }, onProve = { onProve(row) }) }
                 }
             }
         }
@@ -251,35 +253,45 @@ private fun RunHeader(run: RunUi) {
     HorizontalDivider()
 }
 
-/** The whole row is the target (wet hands, one thumb): 64dp tall, edge to edge. */
+/** The line is the target (wet hands, one thumb): 64dp tall, edge to edge, with a 56dp camera
+ * button at the end for photo proof, which also checks the item off. */
 @Composable
-private fun ItemLine(row: ItemRow, onToggle: () -> Unit) {
+private fun ItemLine(row: ItemRow, onToggle: () -> Unit, onProve: () -> Unit) {
     val tokens = LocalTokens.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .toggleable(value = row.checked, role = Role.Checkbox, onValueChange = { onToggle() })
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            // The empty circle is outlined in the muted text color: a control's edge needs 3:1
-            // against the page, which the hairline colors don't reach.
-            Modifier.size(28.dp).clip(CircleShape).then(
-                if (row.checked) Modifier.background(tokens.ok) else Modifier.border(2.dp, tokens.fgMuted, CircleShape),
-            ),
-            contentAlignment = Alignment.Center,
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 64.dp)
+                .toggleable(value = row.checked, role = Role.Checkbox, onValueChange = { onToggle() })
+                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (row.checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(18.dp))
+            Box(
+                // The empty circle is outlined in the muted text color: a control's edge needs 3:1
+                // against the page, which the hairline colors don't reach.
+                Modifier.size(28.dp).clip(CircleShape).then(
+                    if (row.checked) Modifier.background(tokens.ok) else Modifier.border(2.dp, tokens.fgMuted, CircleShape),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (row.checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Text(
+                row.label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                textDecoration = if (row.checked) TextDecoration.LineThrough else null,
+                modifier = Modifier.weight(1f),
+            )
+            if (row.photo) {
+                Status(ImageVector.vectorResource(R.drawable.lucide_image), stringResource(R.string.check_photo), tokens.ok, Modifier.padding(start = 8.dp), maxLines = 1)
+            }
         }
-        Spacer(Modifier.width(16.dp))
-        Text(
-            row.label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            textDecoration = if (row.checked) TextDecoration.LineThrough else null,
-        )
+        IconButton(onClick = onProve, modifier = Modifier.padding(end = 8.dp).size(56.dp)) {
+            Icon(ImageVector.vectorResource(R.drawable.lucide_camera), stringResource(R.string.check_add_photo, row.label), tint = tokens.fgMuted)
+        }
     }
     HorizontalDivider()
 }

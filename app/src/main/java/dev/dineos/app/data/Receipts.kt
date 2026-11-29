@@ -1,10 +1,6 @@
 package dev.dineos.app.data
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import androidx.exifinterface.media.ExifInterface
 import androidx.hilt.work.HiltWorker
 import androidx.room.Dao
 import androidx.room.Entity
@@ -29,7 +25,6 @@ import dev.dineos.api.model.IngredientOut
 import dev.dineos.api.model.ReceiptCreate
 import dev.dineos.api.model.ReceiptDetail
 import dev.dineos.api.model.ReceiptOut
-import dev.dineos.api.model.UploadUrlIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -42,10 +37,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.Header
@@ -59,8 +51,6 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
-import kotlin.math.max
-import kotlin.math.min
 
 /** A photo taken on this phone that the server hasn't registered as a receipt yet. The file is
  * `<id>.jpg` in the app's private storage and is deleted only once the receipt exists, so a
@@ -162,13 +152,7 @@ class ReceiptsRepository @Inject constructor(
      * The source (a camera file or a gallery pick) can go away afterwards. */
     suspend fun add(open: () -> InputStream) {
         val id = uuid7().toString()
-        withContext(Dispatchers.IO) {
-            photos.mkdirs()
-            // Written beside, then renamed: a crash mid-write never leaves a half photo queued.
-            val part = File(photos, "$id.part")
-            normalizePhoto(open, part)
-            if (!part.renameTo(photo(id))) throw IOException("couldn't save the photo")
-        }
+        savePhoto(open, photo(id))
         dao.insert(PendingUpload(id))
         requestUpload()
     }
@@ -208,7 +192,7 @@ class ReceiptsRepository @Inject constructor(
             dao.delete(upload.id) // the photo is gone (app storage cleared): nothing left to send
             return
         }
-        val key = upload.objectKey ?: put(file).also { dao.stored(upload.id, it) }
+        val key = upload.objectKey ?: uploadPhoto(http, file) { api.receiptUploadUrl(JpegUpload) }.also { dao.stored(upload.id, it) }
         val reply = api.createReceipt(ReceiptCreate(objectKey = key, id = UUID.fromString(upload.id)))
         if (!reply.isSuccessful) {
             // A 4xx other than auth or rate limits means the server won't take this object key
@@ -220,18 +204,6 @@ class ReceiptsRepository @Inject constructor(
         }
         dao.delete(upload.id)
         file.delete()
-    }
-
-    /** Step 1 and 2 of the API's upload: get a presigned URL, then PUT the bytes straight to
-     * storage with the same Content-Type it was signed for. The API never sees the image. */
-    private suspend fun put(file: File): String {
-        val reply = api.receiptUploadUrl(UploadUrlIn(UploadUrlIn.ContentType.imageSlashJpeg))
-        val target = reply.body() ?: throw IOException("HTTP ${reply.code()}")
-        val request = Request.Builder().url(target.uploadUrl).put(file.asRequestBody(JPEG)).build()
-        withContext(Dispatchers.IO) {
-            http.newCall(request).execute().use { if (!it.isSuccessful) throw IOException("storage HTTP ${it.code}") }
-        }
-        return target.objectKey
     }
 
     /** Recent receipts, newest first, or null when the server can't be reached. */
@@ -267,10 +239,6 @@ class ReceiptsRepository @Inject constructor(
 
     /** Forgets every queued photo: sign-out, when the next person must not upload them. */
     suspend fun clear() = withContext(Dispatchers.IO) { photos.deleteRecursively() }
-
-    companion object {
-        private val JPEG = "image/jpeg".toMediaType()
-    }
 }
 
 /** The `detail` of an RFC 9457 problem body, when it is a string (422s carry a list instead). */
@@ -278,32 +246,6 @@ fun problemDetail(body: String?): String? = try {
     body?.let { (Json.parseToJsonElement(it) as? JsonObject)?.get("detail")?.jsonPrimitive?.contentOrNull }
 } catch (_: Exception) {
     null
-}
-
-// Long side in pixels. Enough for small print on a long receipt; the model scales larger
-// images down anyway, so more would only cost upload time on a restaurant's Wi-Fi.
-private const val MAX_SIDE = 2400
-
-/** Decodes any photo (camera JPEG, gallery HEIC or PNG) and writes it as an upright JPEG no
- * larger than [MAX_SIDE]. Upright matters: cameras store rotation as an EXIF tag, and a model
- * reading a sideways receipt does worse. [open] is called more than once. */
-fun normalizePhoto(open: () -> InputStream, out: File) {
-    val rotation = open().use { ExifInterface(it).rotationDegrees }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    open().use { BitmapFactory.decodeStream(it, null, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("not an image")
-    // Decode at a power-of-two reduction first, so a 50 MP photo never sits in memory whole.
-    var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
-    val decoded = open().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        ?: throw IOException("not an image")
-    val scale = min(1f, MAX_SIDE.toFloat() / max(decoded.width, decoded.height))
-    val matrix = Matrix().apply {
-        postScale(scale, scale)
-        postRotate(rotation.toFloat())
-    }
-    val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-    out.outputStream().use { upright.compress(Bitmap.CompressFormat.JPEG, 88, it) }
 }
 
 @HiltWorker

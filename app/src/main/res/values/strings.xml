@@ -23,13 +23,13 @@
     <string name="sync_synced">Synced</string>
     <string name="sync_offline">Offline</string>
     <plurals name="sync_pending">
-        <item quantity="one">%1$d to send</item>
-        <item quantity="other">%1$d to send</item>
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
     </plurals>
     <!-- Short on purpose: this sits in the app bar next to the title and the overflow button. -->
     <plurals name="sync_offline_pending">
-        <item quantity="one">Offline, %1$d unsent</item>
-        <item quantity="other">Offline, %1$d unsent</item>
+        <item quantity="one">Offline · %1$d pending</item>
+        <item quantity="other">Offline · %1$d pending</item>
     </plurals>
 
     <string name="tab_today">Today</string>
@@ -147,8 +147,54 @@
     <string name="line_need_fields">Fill in the description, a quantity above 0, a unit and the line total.</string>
     <string name="line_save">Use these values</string>
 
-    <string name="count_empty_title">Stock counts aren\'t on the phone yet</string>
-    <string name="count_empty_body">Counting here will work offline, like the closing checklist, and sync when there is a connection.</string>
+    <string name="count_filter_all">All</string>
+    <string name="count_filter_reorder">Low &amp; out</string>
+    <string name="count_filter_uncounted">Not counted</string>
+    <string name="count_empty_title">No ingredients yet</string>
+    <string name="count_empty_body">Add ingredients on the dashboard, then count them here.</string>
+    <string name="count_empty_offline">Can\'t reach the server. Your stock list appears after the first sync.</string>
+    <string name="count_filter_empty">Nothing here right now.</string>
+    <string name="count_on_hand">%1$s on hand</string>
+    <string name="count_par">par %1$s</string>
+    <string name="stock_ok">OK</string>
+    <string name="stock_low">Low</string>
+    <string name="stock_out">Out</string>
+    <string name="stock_untracked">Not counted</string>
+    <string name="count_open">Count</string>
+    <string name="count_expected">Expected %1$s</string>
+    <string name="count_expected_none">Not counted before</string>
+    <string name="count_less">Less</string>
+    <string name="count_more">More</string>
+    <string name="count_amount">On the shelf</string>
+    <string name="count_delta_more">%1$s more than expected</string>
+    <string name="count_delta_less">%1$s less than expected</string>
+    <string name="count_delta_same">Matches what\'s expected</string>
+    <string name="count_delta_first">First count</string>
+    <string name="count_save">Save count</string>
+    <string name="count_log_waste">Log waste</string>
+    <string name="count_log_waste_photo">Log waste with photo</string>
+    <string name="waste_title">Log waste</string>
+    <string name="waste_what">Ingredient</string>
+    <string name="waste_choose">Choose what was thrown away</string>
+    <string name="waste_quantity">Thrown away</string>
+    <string name="waste_reason">Why</string>
+    <string name="waste_reason_spoiled">Spoiled</string>
+    <string name="waste_reason_dropped">Dropped</string>
+    <string name="waste_reason_overcooked">Overcooked</string>
+    <string name="waste_reason_expired">Expired</string>
+    <string name="waste_reason_other">Other</string>
+    <string name="waste_note">Note</string>
+    <string name="waste_note_needed">Say what happened</string>
+    <string name="waste_photo_add">Add photo</string>
+    <string name="waste_photo_retake">Retake</string>
+    <string name="waste_photo_remove">Remove photo</string>
+    <string name="waste_photo">Photo of the waste</string>
+    <string name="waste_save">Log waste</string>
+    <string name="capture_waste_title">Photo of the waste</string>
+    <string name="capture_proof_title">Photo proof</string>
+    <string name="capture_hint">Fill the frame with it.</string>
+    <string name="check_add_photo">Add photo proof for %1$s</string>
+    <string name="check_photo">Photo</string>
     <string name="cancel">Cancel</string>
 
     <string name="channel_all">All</string>
@@ -188,6 +234,6 @@
 
     <string name="menu_sign_out">Sign out</string>
     <string name="stay_signed_in">Stay signed in</string>
-    <string name="sign_out_unsent_title">Some check-offs haven\'t been sent</string>
-    <string name="sign_out_unsent_body">They are saved on this phone only. Signing out now deletes them if the server still can\'t be reached.</string>
+    <string name="sign_out_unsent_title">Some work hasn\'t been sent</string>
+    <string name="sign_out_unsent_body">Check-offs, counts, waste and photos are saved on this phone only. Signing out now deletes them if the server still can\'t be reached.</string>
 </resources>

@@ -1,27 +1,12 @@
 package dev.dineos.app.ui
 
-import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.view.CameraController
-import androidx.camera.view.LifecycleCameraController
-import androidx.camera.view.PreviewView
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,12 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,15 +35,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,22 +51,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.api.model.ReceiptOut
 import dev.dineos.app.R
 import dev.dineos.app.ui.theme.LocalTokens
-import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -109,58 +83,21 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
     val context = LocalContext.current
     val ui by vm.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
-    var granted by remember { mutableStateOf(cameraAllowed(context)) }
-    var asked by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        granted = it
-        asked = true
-    }
+    val camera = rememberCamera()
     // The system photo picker: no storage permission, and only the photo chosen is shared.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) vm.add({ context.contentResolver.openInputStream(uri) ?: throw IOException("gone") })
     }
-    // Asked on arrival: opening the Scan tab is asking for the camera. Re-read on resume, for
-    // the owner coming back from turning it on in Settings.
-    LaunchedEffect(Unit) { if (hasCamera && !granted && !asked) permission.launch(Manifest.permission.CAMERA) }
-    LifecycleResumeEffect(Unit) {
-        granted = cameraAllowed(context)
-        onPauseOrDispose {}
-    }
     WatchWhileStarted(vm)
     Notes(vm, snackbar)
 
-    // CameraX's controller: preview, tap-to-focus and capture in one object, bound to this
-    // screen's lifecycle, so the camera is released as soon as the tab is left.
-    val owner = LocalLifecycleOwner.current
-    val controller = remember { LifecycleCameraController(context).apply { setEnabledUseCases(CameraController.IMAGE_CAPTURE) } }
-    val live = hasCamera && granted
-    DisposableEffect(owner, live) {
-        if (live) controller.bindToLifecycle(owner)
-        onDispose { controller.unbind() }
-    }
-    var busy by remember { mutableStateOf(false) }
     val failed = stringResource(R.string.scan_capture_failed)
     val scope = rememberCoroutineScope()
+    // Into the cache first; the repository then keeps an upright, size-capped copy.
     val take = {
-        busy = true
-        // Into the cache first; the repository then keeps an upright, size-capped copy.
-        val file = File(context.cacheDir, "capture-${System.nanoTime()}.jpg")
-        controller.takePicture(
-            ImageCapture.OutputFileOptions.Builder(file).build(),
-            ContextCompat.getMainExecutor(context),
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    busy = false
-                    vm.add({ file.inputStream() }, then = { file.delete() })
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    busy = false
-                    file.delete()
-                    scope.launch { snackbar.showSnackbar(failed) }
-                }
-            },
+        camera.take(
+            onSaved = { file -> vm.add({ file.inputStream() }, then = { file.delete() }) },
+            onError = { scope.launch { snackbar.showSnackbar(failed) } },
         )
     }
 
@@ -176,23 +113,7 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
         // Landscape puts the controls beside the viewfinder, so the frame keeps its height.
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             val wide = maxWidth > maxHeight
-            val finder = @Composable { m: Modifier ->
-                Box(m.clip(RoundedCornerShape(16.dp)).background(LocalTokens.current.surfaceSunken)) {
-                    when {
-                        !hasCamera -> CameraOff(stringResource(R.string.scan_no_camera), action = null)
-                        granted -> Viewfinder(controller)
-                        else -> CameraOff(stringResource(R.string.scan_camera_off_body), action = {
-                            val activity = context.findActivity()
-                            if (!asked || activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true) {
-                                permission.launch(Manifest.permission.CAMERA)
-                            } else {
-                                // Denied for good: only Settings can turn it back on.
-                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                            }
-                        })
-                    }
-                }
-            }
+            val finder = @Composable { m: Modifier -> CameraFinder(camera, m) }
             val gallery = @Composable { compact: Boolean ->
                 SideAction(R.drawable.lucide_image, stringResource(R.string.scan_gallery), stringResource(R.string.scan_gallery_action), compact = compact) {
                     pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -201,7 +122,7 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
             val list = @Composable { compact: Boolean ->
                 SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview, compact = compact, onClick = onReceipts)
             }
-            val shutter = @Composable { Shutter(enabled = live && !busy, busy = busy, onClick = take) }
+            val shutter = @Composable { Shutter(camera, onClick = take) }
             if (wide) {
                 // Landscape is short: the shutter stays big, the two side actions go icon-only
                 // beneath it (named for TalkBack), so nothing clips at large font sizes.
@@ -247,50 +168,6 @@ private fun WatchWhileStarted(vm: ReceiptsViewModel) {
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watch() } }
 }
 
-private fun cameraAllowed(context: Context) =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-@Composable
-private fun Viewfinder(controller: LifecycleCameraController) {
-    AndroidView(
-        factory = {
-            PreviewView(it).apply {
-                this.controller = controller
-                scaleType = PreviewView.ScaleType.FILL_CENTER
-                // TextureView-backed, so the rounded clip around it applies.
-                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            }
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
-}
-
-/** 80dp, ringed: the biggest target on the screen, where the thumb rests. */
-@Composable
-private fun Shutter(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val label = stringResource(R.string.scan_shutter)
-    Box(
-        Modifier
-            .size(80.dp)
-            .border(4.dp, MaterialTheme.colorScheme.outline, CircleShape)
-            .padding(8.dp)
-            .clip(CircleShape)
-            .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 3.dp)
-        else Icon(lucide(R.drawable.lucide_camera), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
-    }
-}
-
 @Composable
 private fun SideAction(@DrawableRes icon: Int, label: String, description: String = label, badge: Int = 0, compact: Boolean = false, onClick: () -> Unit) {
     Column(
@@ -308,22 +185,6 @@ private fun SideAction(@DrawableRes icon: Int, label: String, description: Strin
             Icon(painterResource(icon), contentDescription = null)
         }
         if (!compact) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-    }
-}
-
-@Composable
-private fun CameraOff(body: String, action: (() -> Unit)?) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-    ) {
-        Icon(lucide(R.drawable.lucide_camera), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
-        if (action != null) {
-            Text(stringResource(R.string.scan_camera_off_title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-        }
-        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp))
-        if (action != null) Button(onClick = action, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.scan_allow_camera)) }
     }
 }
 

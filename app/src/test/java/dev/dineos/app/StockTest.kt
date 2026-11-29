@@ -1,0 +1,321 @@
+package dev.dineos.app
+
+import app.cash.turbine.test
+import dev.dineos.api.InventoryApi
+import dev.dineos.api.model.BaseUnit
+import dev.dineos.api.model.StockLevelOut
+import dev.dineos.api.model.UploadUrlOut
+import dev.dineos.app.data.CountsBody
+import dev.dineos.app.data.PendingCount
+import dev.dineos.app.data.PendingWaste
+import dev.dineos.app.data.StockDao
+import dev.dineos.app.data.StockItem
+import dev.dineos.app.data.StockRepository
+import dev.dineos.app.data.StockRow
+import dev.dineos.app.data.StockStatus
+import dev.dineos.app.data.StockWriteApi
+import dev.dineos.app.data.WastesBody
+import dev.dineos.app.data.withPending
+import dev.dineos.app.ui.CountSheet
+import dev.dineos.app.ui.CountUnit
+import dev.dineos.app.ui.CountViewModel
+import dev.dineos.app.ui.StockFilter
+import dev.dineos.app.ui.SyncState
+import dev.dineos.app.ui.WasteDraft
+import dev.dineos.app.ui.keeps
+import dev.dineos.app.ui.parseAmount
+import dev.dineos.app.ui.shown
+import dev.dineos.app.ui.step
+import dev.dineos.app.ui.withPhotoOrWithout
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import retrofit2.Response
+import java.io.IOException
+import java.math.BigDecimal
+import java.util.UUID
+
+private fun stockRow(name: String, onHand: String?, reorder: String? = "1000", status: String = "ok", unit: String = "g") =
+    StockRow(name, name, unit, onHand, "5000", reorder, status, null)
+
+private fun count(id: String, ingredient: String, qty: String) = PendingCount(id, ingredient, qty, "2026-11-29T22:00:00Z")
+
+private fun waste(id: String, ingredient: String, qty: String, photo: Boolean = false, key: String? = null) =
+    PendingWaste(id, ingredient, qty, "spoiled", null, "2026-11-29T22:00:00Z", photo, key)
+
+class StockRulesTest {
+    @Test
+    fun `unsent ops apply in the order they were made, and the status follows`() {
+        val rows = listOf(stockRow("paneer", "1500"), stockRow("rice", "8000"), stockRow("ghee", null, status = "untracked"))
+        val items = withPending(
+            rows,
+            counts = listOf(count("02", "paneer", "3000")),
+            waste = listOf(
+                waste("03", "paneer", "2500"), // after the count: taken from it
+                waste("01", "paneer", "100"), // before the count: the count overrides it
+                waste("04", "ghee", "200"), // never counted: from zero, as on the server
+            ),
+        ).associateBy { it.ingredientId }
+
+        assertEquals(BigDecimal("500"), items.getValue("paneer").onHand)
+        assertEquals(StockStatus.Low, items.getValue("paneer").status)
+        assertEquals(BigDecimal("-1000"), items.getValue("paneer").change)
+        // No unsent ops: the server's word, unchanged, and no delta pill.
+        assertEquals(StockStatus.Ok, items.getValue("rice").status)
+        assertNull(items.getValue("rice").change)
+        assertEquals(StockStatus.Out, items.getValue("ghee").status)
+    }
+
+    @Test
+    fun `counts are entered in kilos and litres and stored in grams and millilitres`() {
+        assertEquals(CountUnit.Kg, CountUnit.of("g"))
+        assertEquals(BigDecimal("3500"), CountUnit.Kg.toBase(BigDecimal("3.5")).setScale(0))
+        assertEquals("3.5 kg", shown(BigDecimal("3500.000"), "g"))
+        assertEquals("0.25 L", shown(BigDecimal("250"), "ml"))
+        assertEquals("12 each", shown(BigDecimal("12"), "each"))
+    }
+
+    @Test
+    fun `steppers move by the unit's step and never go below zero`() {
+        assertEquals("4", step("3.5", CountUnit.Kg, up = true))
+        assertEquals("0", step("0.2", CountUnit.Kg, up = false))
+        assertEquals("1", step("", CountUnit.Each, up = true))
+        assertEquals(BigDecimal("2.5"), parseAmount(" 2,5 "))
+        assertNull(parseAmount("-1"))
+        assertNull(parseAmount("abc"))
+    }
+
+    @Test
+    fun `waste is ready only with what the API requires`() {
+        val draft = WasteDraft(ingredientId = "paneer", quantity = "0.5", reason = "spoiled")
+        assertTrue(draft.ready)
+        assertFalse(draft.copy(quantity = "0").ready)
+        assertFalse(draft.copy(reason = null).ready)
+        assertFalse(draft.copy(reason = "other").ready) // "other" needs a note
+        assertTrue(draft.copy(reason = "other", note = "Mice").ready)
+    }
+
+    @Test
+    fun `filters pick the rows to reorder and the ones never counted`() {
+        fun item(s: StockStatus) = StockItem("x", "x", "g", null, null, null, s, null)
+        assertEquals(listOf(true, true, false, false), listOf(StockStatus.Low, StockStatus.Out, StockStatus.Ok, StockStatus.Untracked).map { StockFilter.Reorder.keeps(item(it)) })
+        assertTrue(StockFilter.Uncounted.keeps(item(StockStatus.Untracked)))
+    }
+}
+
+/** The stock queues against a fake database and a real HTTP server standing in for storage. */
+class StockSyncTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val storage = MockWebServer()
+    private val api = mockk<InventoryApi>()
+    private val write = mockk<StockWriteApi>()
+    private val dao = FakeStockDao()
+    private val paneer = UUID(1, 1)
+
+    @Before
+    fun start() {
+        storage.start()
+        coEvery { api.listStock() } returns Response.success(listOf(StockLevelOut(paneer, "Paneer", BaseUnit.g, "3000", "5000", "1000", StockLevelOut.Status.ok, null)))
+    }
+
+    @After
+    fun stop() = storage.close()
+
+    private fun repository() = StockRepository(api, write, dao, mockk(relaxed = true), OkHttpClient(), folder.root)
+
+    private fun ok() = Response.success(Unit)
+    private fun error(code: Int) = Response.error<Unit>(code, "".toResponseBody())
+
+    @Test
+    fun `counts go up with the phone's ids and exact decimals, and clear with the pull that includes them`() = runTest {
+        dao.counts.value = listOf(count("c1", paneer.toString(), "3000.5"))
+        val sent = slot<CountsBody>()
+        coEvery { write.counts(capture(sent)) } returns ok()
+
+        assertTrue(repository().sync())
+
+        assertEquals(listOf("c1" to "3000.5"), sent.captured.counts.map { it.id to it.countedQty })
+        assertTrue(dao.counts.value.isEmpty())
+        assertEquals(listOf("3000"), dao.stock.value.map { it.onHand })
+    }
+
+    @Test
+    fun `offline keeps every op queued and says so`() = runTest {
+        dao.counts.value = listOf(count("c1", paneer.toString(), "3000"))
+        coEvery { write.counts(any()) } throws IOException("no route")
+        val repo = repository()
+
+        assertFalse(repo.sync())
+
+        assertTrue(repo.offline.value)
+        assertEquals(1, dao.counts.value.size)
+    }
+
+    @Test
+    fun `a count sent but not yet pulled is sent again, which the server ignores`() = runTest {
+        dao.counts.value = listOf(count("c1", paneer.toString(), "3000"))
+        coEvery { write.counts(any()) } returns ok()
+        coEvery { api.listStock() } throws IOException("dropped")
+
+        assertFalse(repository().sync())
+        assertEquals(1, dao.counts.value.size) // still queued: the pull never landed
+    }
+
+    @Test
+    fun `one op the server refuses is dropped alone, not with the batch`() = runTest {
+        dao.counts.value = listOf(count("c1", paneer.toString(), "1"), count("c2", "deleted", "2"), count("c3", paneer.toString(), "3"))
+        coEvery { write.counts(match { it.counts.size == 3 }) } returns error(422)
+        coEvery { write.counts(match { it.counts.singleOrNull()?.id == "c2" }) } returns error(422)
+        coEvery { write.counts(match { it.counts.singleOrNull()?.id == "c1" }) } returns ok()
+        coEvery { write.counts(match { it.counts.singleOrNull()?.id == "c3" }) } returns error(503)
+
+        assertFalse(repository().sync())
+        // c3 hit a server error, which a retry can fix: the run stops and nothing is settled yet.
+        assertEquals(3, dao.counts.value.size)
+
+        coEvery { write.counts(match { it.counts.singleOrNull()?.id == "c3" }) } returns ok()
+        assertTrue(repository().sync())
+        assertTrue(dao.counts.value.isEmpty())
+    }
+
+    @Test
+    fun `a waste photo goes to storage first, and the entry carries its key`() = runTest {
+        folder.newFile("w1.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        dao.waste.value = listOf(waste("w1", paneer.toString(), "250", photo = true))
+        coEvery { api.wasteUploadUrl(any()) } returns Response.success(UploadUrlOut("t/waste/w1.jpg", storage.url("/up").toString(), 600))
+        storage.enqueue(MockResponse(code = 200))
+        val sent = slot<WastesBody>()
+        coEvery { write.waste(capture(sent)) } returns ok()
+
+        assertTrue(repository().sync())
+
+        assertEquals("PUT", storage.takeRequest().method)
+        assertEquals("t/waste/w1.jpg", sent.captured.entries.single().photoKey)
+        assertTrue(dao.waste.value.isEmpty())
+        assertFalse(folder.root.resolve("w1.jpg").exists())
+    }
+
+    @Test
+    fun `a photo storage refuses holds back only its own entry`() = runTest {
+        folder.newFile("w1.jpg").writeBytes(byteArrayOf(1))
+        dao.waste.value = listOf(waste("w1", paneer.toString(), "250", photo = true), waste("w2", paneer.toString(), "100"))
+        coEvery { api.wasteUploadUrl(any()) } returns Response.success(UploadUrlOut("k", storage.url("/up").toString(), 600))
+        storage.enqueue(MockResponse(code = 500))
+        val sent = slot<WastesBody>()
+        coEvery { write.waste(capture(sent)) } returns ok()
+
+        assertFalse(repository().sync())
+
+        assertEquals(listOf("w2"), sent.captured.entries.map { it.id })
+        assertEquals(listOf("w1"), dao.waste.value.map { it.id })
+        assertTrue(folder.root.resolve("w1.jpg").exists())
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CountViewModelTest {
+    private val repository = mockk<StockRepository>(relaxed = true)
+    private val items = MutableStateFlow(listOf(StockItem("paneer", "Paneer", "g", BigDecimal("1500"), BigDecimal("5000"), BigDecimal("1000"), StockStatus.Ok, null)))
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        every { repository.items } returns items
+        every { repository.pendingCount } returns MutableStateFlow(2)
+        every { repository.offline } returns MutableStateFlow(true)
+    }
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `a count typed in kilos is queued in grams and the sheet closes at once`() = runTest {
+        val vm = CountViewModel(repository)
+        vm.ui.test {
+            skipItems(1)
+            vm.openCount("paneer")
+            assertEquals(CountSheet.Count("paneer"), awaitItem().sheet)
+            vm.saveCount("paneer", "2.5")
+            assertNull(awaitItem().sheet)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify { repository.count("paneer", match { it.compareTo(BigDecimal(2500)) == 0 }) }
+    }
+
+    @Test
+    fun `the chip says offline with what is waiting`() = runTest {
+        val vm = CountViewModel(repository)
+        assertEquals(SyncState.Offline(2), vm.ui.first { !it.items.isEmpty() }.sync)
+    }
+
+    @Test
+    fun `waste that isn't ready is never queued`() = runTest {
+        val vm = CountViewModel(repository)
+        vm.ui.test {
+            skipItems(1)
+            vm.openWaste("paneer")
+            vm.editWaste { it.copy(quantity = "0.5", reason = "other") } // "other" without a note
+            vm.saveWaste()
+            assertTrue(expectMostRecentItem().sheet is CountSheet.Waste)
+            vm.editWaste { it.copy(note = "Fridge failed") }
+            vm.saveWaste()
+            assertNull(expectMostRecentItem().sheet)
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { repository.logWaste("paneer", match { it.compareTo(BigDecimal(500)) == 0 }, "other", "Fridge failed", null) }
+    }
+}
+
+class PhotoFallbackTest {
+    @Test
+    fun `an entry whose photo can't be kept is saved without it`() = runTest {
+        val tries = mutableListOf<java.io.File?>()
+        withPhotoOrWithout(java.io.File("x.jpg")) { p ->
+            tries += p
+            if (p != null) throw IOException("not an image")
+        }
+        assertEquals(listOf(java.io.File("x.jpg"), null), tries)
+    }
+}
+
+private class FakeStockDao : StockDao() {
+    val stock = MutableStateFlow<List<StockRow>>(emptyList())
+    val counts = MutableStateFlow<List<PendingCount>>(emptyList())
+    val waste = MutableStateFlow<List<PendingWaste>>(emptyList())
+    override fun stock(): Flow<List<StockRow>> = stock
+    override fun counts(): Flow<List<PendingCount>> = counts
+    override fun waste(): Flow<List<PendingWaste>> = waste
+    override suspend fun pendingCounts() = counts.value.sortedBy { it.id }
+    override suspend fun pendingWaste() = waste.value.sortedBy { it.id }
+    override suspend fun insert(op: PendingCount) { counts.value += op }
+    override suspend fun insert(op: PendingWaste) { waste.value += op }
+    override suspend fun wasteStored(id: String, key: String?) { waste.value = waste.value.map { if (it.id == id) it.copy(objectKey = key) else it } }
+    override suspend fun deleteCounts(ids: List<String>) { counts.value = counts.value.filterNot { it.id in ids } }
+    override suspend fun deleteWaste(ids: List<String>) { waste.value = waste.value.filterNot { it.id in ids } }
+    override suspend fun clearStock() { stock.value = emptyList() }
+    override suspend fun insert(rows: List<StockRow>) { stock.value += rows }
+}
