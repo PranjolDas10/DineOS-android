@@ -15,11 +15,14 @@ import dev.dineos.api.ChecklistsApi
 import dev.dineos.api.InventoryApi
 import dev.dineos.api.OrdersApi
 import dev.dineos.api.ReceiptsApi
+import dev.dineos.api.SchedulingApi
 import dev.dineos.app.data.AddUploads
 import dev.dineos.app.data.ConfirmApi
 import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
+import dev.dineos.app.data.AddShifts
 import dev.dineos.app.data.AddStock
+import dev.dineos.app.data.ShiftDao
 import dev.dineos.app.data.StockDao
 import dev.dineos.app.data.StockWriteApi
 import dev.dineos.app.BuildConfig
@@ -111,6 +114,10 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun schedulingApi(retrofit: Retrofit): SchedulingApi = retrofit.create(SchedulingApi::class.java)
+
+    @Provides
+    @Singleton
     fun confirmApi(retrofit: Retrofit): ConfirmApi = retrofit.create(ConfirmApi::class.java)
 
     @Provides
@@ -131,7 +138,7 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()
@@ -144,6 +151,9 @@ object AppModule {
 
     @Provides
     fun stockDao(db: AppDatabase): StockDao = db.stock()
+
+    @Provides
+    fun shiftDao(db: AppDatabase): ShiftDao = db.shifts()
 
     /** "Today" and its midnight come from the phone's clock and zone; the phone is at the
      * restaurant. A test passes a fixed clock instead. */

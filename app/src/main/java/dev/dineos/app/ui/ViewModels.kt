@@ -15,11 +15,16 @@ import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.data.ReceiptsRepository
+import dev.dineos.app.data.ScheduleRepository
 import dev.dineos.app.data.Session
+import dev.dineos.app.data.ShiftRow
+import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
+import dev.dineos.app.data.StockStatus
 import dev.dineos.app.data.Tokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +40,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Named
 
@@ -92,7 +100,31 @@ sealed interface SyncState {
     data class Offline(val count: Int) : SyncState
 }
 
-data class TodayUi(val runs: List<RunUi> = emptyList(), val sync: SyncState = SyncState.Synced, val refreshing: Boolean = true)
+/** One shift as the screen shows it, in the restaurant's zone. An empty [name] is a shift whose
+ * person is no longer on the staff list. */
+data class ShiftUi(val id: String, val name: String, val start: ZonedDateTime, val end: ZonedDateTime, val note: String?)
+
+data class TodayUi(
+    val runs: List<RunUi> = emptyList(),
+    val lowStock: List<StockItem> = emptyList(),
+    val shifts: List<ShiftUi> = emptyList(),
+    val sync: SyncState = SyncState.Synced,
+    val refreshing: Boolean = true,
+)
+
+/** What to reorder, worst first: out before low, then by name. Same rule as the Count tab's
+ * "Low & out" filter, so the card and the list it opens always agree. */
+fun lowStock(items: List<StockItem>): List<StockItem> =
+    items.filter(StockFilter.Reorder::keeps).sortedWith(compareBy({ it.status != StockStatus.Out }, { it.name.lowercase() }))
+
+/** The cached shifts that fall on the restaurant's today at [now]. A cache left over from
+ * yesterday (offline since) shows nothing rather than the wrong day. */
+fun todaysShifts(rows: List<ShiftRow>, now: Instant): List<ShiftUi> =
+    rows.mapNotNull { row ->
+        val zone = runCatching { ZoneId.of(row.zone) }.getOrNull() ?: return@mapNotNull null
+        if (row.day != now.atZone(zone).toLocalDate().toString()) return@mapNotNull null
+        ShiftUi(row.id, row.staffName, Instant.ofEpochMilli(row.startsAt).atZone(zone), Instant.ofEpochMilli(row.endsAt).atZone(zone), row.note)
+    }.sortedWith(compareBy({ it.start.toInstant() }, { it.name.lowercase() }))
 
 /** Rows arrive sorted by due time, run, position; consecutive rows of one run form the run.
  * [now] decides which runs are overdue, so the screen never reads the clock itself. */
@@ -116,6 +148,7 @@ class TodayViewModel @Inject constructor(
     private val db: AppDatabase,
     private val receipts: ReceiptsRepository,
     private val stock: StockRepository,
+    private val schedule: ScheduleRepository,
     @param:Named("photos") private val photos: File,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
@@ -137,15 +170,26 @@ class TodayViewModel @Inject constructor(
     // the sign-out warning cover them all, so signing out can't silently drop any of it.
     private val unsent = combine(repository.pendingCount, receipts.pending.map { it.size }, stock.pendingCount) { a, b, c -> a + b + c }
 
-    val ui: StateFlow<TodayUi> =
+    private val checklist =
         combine(repository.items, unsent, repository.offline, refreshing, minute) { rows, pending, offline, busy, now ->
-            TodayUi(groupRuns(rows, now), syncState(pending, offline), busy)
+            TodayUi(groupRuns(rows, now), sync = syncState(pending, offline), refreshing = busy)
+        }
+
+    val ui: StateFlow<TodayUi> =
+        combine(checklist, stock.items, schedule.shifts, minute) { base, items, shifts, now ->
+            base.copy(lowStock = lowStock(items), shifts = todaysShifts(shifts, now))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUi())
 
+    /** The three things this screen reads, fetched side by side: a slow shift list must not hold
+     * up the checklist, and a checklist sync that fails must not hide the stock card. */
     fun refresh() {
         viewModelScope.launch {
             refreshing.value = true
-            repository.sync()
+            coroutineScope {
+                launch { repository.sync() }
+                launch { stock.sync() }
+                launch { schedule.load() }
+            }
             refreshing.value = false
         }
     }

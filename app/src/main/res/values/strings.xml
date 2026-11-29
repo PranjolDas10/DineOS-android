@@ -15,6 +15,19 @@
     <string name="today_empty_title">No checklist today</string>
     <string name="today_empty_body">Checklists set up on the dashboard for today show up here.</string>
     <string name="today_empty_offline">Can\'t reach the server, and nothing is saved on this phone yet. Pull down to try again.</string>
+    <string name="today_low_one">%1$s low</string>
+    <string name="today_out_one">%1$s out</string>
+    <string name="today_low_left">%1$s left · reorder</string>
+    <string name="today_reorder">Reorder</string>
+    <string name="today_low_open">See what to reorder</string>
+    <plurals name="today_low_more">
+        <item quantity="one">+%d more · reorder</item>
+        <item quantity="other">+%d more · reorder</item>
+    </plurals>
+    <string name="today_shifts_title">Shifts today</string>
+    <string name="today_shifts_empty">No shifts scheduled today.</string>
+    <string name="shift_range">%1$s – %2$s</string>
+    <string name="shift_unknown">Unassigned</string>
     <string name="run_progress">%1$d / %2$d</string>
     <string name="run_due">Due by %1$s</string>
     <string name="run_overdue">Was due at %1$s</string>

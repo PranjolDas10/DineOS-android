@@ -204,7 +204,7 @@ internal fun PhotoDroppedNote(events: Flow<Unit>, host: SnackbarHostState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
+fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Refresh whenever the screen appears (also after signing in again), not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
@@ -222,6 +222,10 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
     ) { padding ->
         PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                // First, not after the checklist as on the website cover: a real closing list is nine
+                // lines, which pushes anything below it off the first screen, and an alert nobody
+                // sees isn't one. Shifts are reference, so they follow the checklist.
+                lowStockCard(ui.lowStock, onLowStock)
                 if (ui.runs.isEmpty() && !ui.refreshing) {
                     item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -237,6 +241,7 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
                     item(key = run.id) { RunHeader(run) }
                     items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { vm.toggle(row) }, onProve = { onProve(row) }) }
                 }
+                shiftsSection(ui.shifts, loaded = !ui.refreshing && ui.sync !is SyncState.Offline)
             }
         }
     }
