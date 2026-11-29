@@ -3,6 +3,7 @@ package dev.dineos.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.dineos.app.data.Session
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
@@ -93,7 +94,7 @@ data class CountUi(
 }
 
 @HiltViewModel
-class CountViewModel @Inject constructor(private val repository: StockRepository) : ViewModel() {
+class CountViewModel @Inject constructor(private val repository: StockRepository, session: Session) : ViewModel() {
     private data class Local(val filter: StockFilter = StockFilter.All, val refreshing: Boolean = true, val sheet: CountSheet? = null)
 
     private val local = MutableStateFlow(Local())
@@ -102,6 +103,17 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
         combine(repository.items, repository.pendingCount, repository.offline, local) { items, pending, offline, l ->
             CountUi(items, l.filter, syncState(pending, offline), l.refreshing, l.sheet)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CountUi())
+
+    init {
+        // This ViewModel outlives the session: without the reset, a waste entry half typed by one
+        // person is still on the sheet when the next person signs in on this phone.
+        viewModelScope.launch { session.tokens.collect { if (it == null) reset() } }
+    }
+
+    private fun reset() {
+        (local.value.sheet as? CountSheet.Waste)?.draft?.photo?.delete()
+        local.value = Local()
+    }
 
     fun refresh() {
         viewModelScope.launch {
