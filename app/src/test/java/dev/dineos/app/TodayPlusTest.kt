@@ -189,6 +189,20 @@ class TodayViewModelTest {
     }
 
     @Test
+    fun `an empty shift list means no shifts only after a fetch that worked`() = runTest {
+        coEvery { schedule.load() } returns false
+        val vm = vm()
+        vm.ui.test {
+            vm.refresh()
+            assertFalse(expectMostRecentItem().shiftsKnown) // the fetch failed: stay quiet, say nothing
+            coEvery { schedule.load() } returns true
+            vm.refresh()
+            assertTrue(expectMostRecentItem().shiftsKnown)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `refresh fetches the checklist, the stock and the shifts`() = runTest {
         vm().refresh()
         coVerify { checklist.sync() }

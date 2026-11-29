@@ -23,6 +23,8 @@ import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
 import dev.dineos.app.data.Tokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -108,6 +110,8 @@ data class TodayUi(
     val runs: List<RunUi> = emptyList(),
     val lowStock: List<StockItem> = emptyList(),
     val shifts: List<ShiftUi> = emptyList(),
+    // True once a shift fetch has succeeded: only then is an empty list "no shifts today".
+    val shiftsKnown: Boolean = false,
     val sync: SyncState = SyncState.Synced,
     val refreshing: Boolean = true,
 )
@@ -152,6 +156,8 @@ class TodayViewModel @Inject constructor(
     @param:Named("photos") private val photos: File,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
+    private val shiftsKnown = MutableStateFlow(false)
+    private var refreshJob: Job? = null
     private val dropped = Channel<Unit>(Channel.BUFFERED)
 
     /** One event each time a check-off was saved without the photo that came with it. */
@@ -176,21 +182,25 @@ class TodayViewModel @Inject constructor(
         }
 
     val ui: StateFlow<TodayUi> =
-        combine(checklist, stock.items, schedule.shifts, minute) { base, items, shifts, now ->
-            base.copy(lowStock = lowStock(items), shifts = todaysShifts(shifts, now))
+        combine(checklist, stock.items, schedule.shifts, minute, shiftsKnown) { base, items, shifts, now, known ->
+            base.copy(lowStock = lowStock(items), shifts = todaysShifts(shifts, now), shiftsKnown = known)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUi())
 
     /** The three things this screen reads, fetched side by side: a slow shift list must not hold
      * up the checklist, and a checklist sync that fails must not hide the stock card. */
     fun refresh() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             refreshing.value = true
-            coroutineScope {
-                launch { repository.sync() }
-                launch { stock.sync() }
-                launch { schedule.load() }
+            try {
+                coroutineScope {
+                    launch { repository.sync() }
+                    launch { stock.sync() }
+                    launch { if (schedule.load()) shiftsKnown.value = true }
+                }
+            } finally {
+                refreshing.value = false
             }
-            refreshing.value = false
         }
     }
 
@@ -215,6 +225,8 @@ class TodayViewModel @Inject constructor(
     /** One last try to send everything unsent, then forget this phone's copy of the data. */
     fun signOut() {
         viewModelScope.launch {
+            // A refresh still in flight would write this restaurant's shifts back after the wipe.
+            refreshJob?.cancelAndJoin()
             repository.sync()
             stock.sync()
             receipts.upload()
