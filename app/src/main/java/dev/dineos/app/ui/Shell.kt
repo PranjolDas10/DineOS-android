@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -146,7 +147,7 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
                 composable<TodayRoute> { TodayScreen(today, onProve = { nav.navigate(ProofPhotoRoute(it.runId, it.itemId)) }) }
                 composable<ProofPhotoRoute> { entry ->
                     val route = entry.toRoute<ProofPhotoRoute>()
-                    CaptureScreen(R.string.capture_proof_title, onPhoto = { today.prove(route.runId, route.itemId, it); nav.popBackStack() }, onBack = { nav.popBackStack() })
+                    CaptureScreen(R.string.capture_proof_title, onPhoto = { today.prove(route.runId, route.itemId, it); if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) nav.popBackStack() }, onBack = { nav.popBackStack() })
                 }
             }
             navigation<ScanGraph>(startDestination = ScanRoute) {
@@ -163,8 +164,8 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
             }
             navigation<CountGraph>(startDestination = CountRoute) {
                 composable<CountRoute> { CountScreen(count, onWastePhoto = { nav.navigate(WastePhotoRoute) }) }
-                composable<WastePhotoRoute> {
-                    CaptureScreen(R.string.capture_waste_title, onPhoto = { count.wastePhoto(it); nav.popBackStack() }, onBack = { nav.popBackStack() })
+                composable<WastePhotoRoute> { entry ->
+                    CaptureScreen(R.string.capture_waste_title, onPhoto = { count.wastePhoto(it); if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) nav.popBackStack() }, onBack = { nav.popBackStack() })
                 }
             }
             composable<OrdersRoute> { OrdersScreen(orders) }

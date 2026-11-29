@@ -55,8 +55,12 @@ fun normalizePhoto(open: () -> InputStream, out: File) {
 suspend fun savePhoto(open: () -> InputStream, dest: File) = withContext(Dispatchers.IO) {
     dest.parentFile?.mkdirs()
     val part = File(dest.parentFile, "${dest.name}.part")
-    normalizePhoto(open, part)
-    if (!part.renameTo(dest)) throw IOException("couldn't save the photo")
+    try {
+        normalizePhoto(open, part)
+        if (!part.renameTo(dest)) throw IOException("couldn't save the photo")
+    } finally {
+        part.delete() // gone after a rename; a leftover after a failure
+    }
 }
 
 /** The API's two-step upload: get a presigned URL from [presign], then PUT the bytes straight to

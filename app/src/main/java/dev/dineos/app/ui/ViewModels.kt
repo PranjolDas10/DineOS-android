@@ -153,8 +153,12 @@ class TodayViewModel @Inject constructor(
     fun prove(runId: String, itemId: String, file: File) {
         val row = ui.value.runs.firstNotNullOfOrNull { run -> run.items.firstOrNull { it.runId == runId && it.itemId == itemId } }
         viewModelScope.launch {
-            if (row != null) repository.prove(row) { file.inputStream() }
-            file.delete() // the repository kept its own copy
+            try {
+                // No photo kept: the item is still checked off, as the owner meant.
+                if (row != null) withPhotoOrWithout(file) { p -> if (p != null) repository.prove(row) { p.inputStream() } else repository.check(row, true) }
+            } finally {
+                file.delete() // the repository kept its own copy, if it could
+            }
         }
     }
 

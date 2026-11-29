@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -148,16 +149,36 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
         setSheet(null)
         viewModelScope.launch {
             val photo = draft.photo
-            repository.logWaste(
-                item.ingredientId,
-                CountUnit.of(item.baseUnit).toBase(parseAmount(draft.quantity)!!),
-                draft.reason!!,
-                draft.note.trim().ifEmpty { null },
-                photo?.let { { it.inputStream() } },
-            )
-            photo?.delete() // the repository kept its own copy
+            val log: suspend (File?) -> Unit = { p ->
+                repository.logWaste(
+                    item.ingredientId,
+                    CountUnit.of(item.baseUnit).toBase(parseAmount(draft.quantity)!!),
+                    draft.reason!!,
+                    draft.note.trim().ifEmpty { null },
+                    p?.let { { it.inputStream() } },
+                )
+            }
+            try {
+                withPhotoOrWithout(photo, log)
+            } finally {
+                photo?.delete() // the repository kept its own copy, if it could
+            }
         }
     }
 
     private fun setSheet(sheet: CountSheet?) = local.update { it.copy(sheet = sheet) }
+}
+
+/** Runs [save] with the photo, and if the photo can't be kept (unreadable, disk full, too big
+ * for memory) runs it again without: the entry the owner just made matters more than its photo. */
+suspend fun withPhotoOrWithout(photo: File?, save: suspend (File?) -> Unit) {
+    if (photo == null) return save(null)
+    try {
+        save(photo)
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        save(null)
+    } catch (_: OutOfMemoryError) {
+        save(null)
+    }
 }

@@ -26,6 +26,7 @@ import dev.dineos.app.ui.keeps
 import dev.dineos.app.ui.parseAmount
 import dev.dineos.app.ui.shown
 import dev.dineos.app.ui.step
+import dev.dineos.app.ui.withPhotoOrWithout
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -286,6 +287,18 @@ class CountViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
         coVerify(exactly = 1) { repository.logWaste("paneer", match { it.compareTo(BigDecimal(500)) == 0 }, "other", "Fridge failed", null) }
+    }
+}
+
+class PhotoFallbackTest {
+    @Test
+    fun `an entry whose photo can't be kept is saved without it`() = runTest {
+        val tries = mutableListOf<java.io.File?>()
+        withPhotoOrWithout(java.io.File("x.jpg")) { p ->
+            tries += p
+            if (p != null) throw IOException("not an image")
+        }
+        assertEquals(listOf(java.io.File("x.jpg"), null), tries)
     }
 }
 
