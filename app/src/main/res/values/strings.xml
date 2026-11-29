@@ -56,6 +56,7 @@
     <string name="scan_hint">Lay the invoice flat, fill the frame, and keep the totals in view.</string>
     <string name="scan_queued">Saved. It uploads in the background, and you can scan the next one.</string>
     <string name="scan_unreadable">That file isn\'t a photo the app can read. Try another one.</string>
+    <string name="photo_dropped">Saved without the photo. The phone couldn\'t keep it.</string>
     <string name="scan_capture_failed">The camera didn\'t take the photo. Try again.</string>
     <string name="scan_camera_off_title">The camera is off for DineOS</string>
     <string name="scan_camera_off_body">Allow it to scan invoices here, or pick a photo you already took.</string>

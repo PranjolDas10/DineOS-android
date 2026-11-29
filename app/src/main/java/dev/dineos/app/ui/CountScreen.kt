@@ -97,9 +97,12 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Refresh whenever the screen appears, not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
+    val snackbar = remember { SnackbarHostState() }
+    PhotoDroppedNote(vm.photoDropped, snackbar)
 
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.tab_count_title)) }, actions = { SyncChip(ui.sync) }) },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             // Icon only on a short screen (landscape), where the label would cover a row's status.
             val roomy = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } >= 480.dp

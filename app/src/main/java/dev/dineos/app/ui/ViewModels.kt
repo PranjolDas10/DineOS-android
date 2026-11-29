@@ -19,6 +19,7 @@ import dev.dineos.app.data.Session
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.Tokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,6 +119,10 @@ class TodayViewModel @Inject constructor(
     @param:Named("photos") private val photos: File,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
+    private val dropped = Channel<Unit>(Channel.BUFFERED)
+
+    /** One event each time a check-off was saved without the photo that came with it. */
+    val photoDropped: Flow<Unit> = dropped.receiveAsFlow()
 
     /** A tick a minute while the screen is watching, so a run crosses its due time on its own
      * instead of on the next refresh. Nothing on this screen is finer-grained than a minute. */
@@ -155,7 +161,7 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 // No photo kept: the item is still checked off, as the owner meant.
-                if (row != null) withPhotoOrWithout(file) { p -> if (p != null) repository.prove(row) { p.inputStream() } else repository.check(row, true) }
+                if (row != null && withPhotoOrWithout(file) { p -> if (p != null) repository.prove(row) { p.inputStream() } else repository.check(row, true) }) dropped.trySend(Unit)
             } finally {
                 file.delete() // the repository kept its own copy, if it could
             }

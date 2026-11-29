@@ -40,6 +40,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -274,6 +275,23 @@ class CountViewModelTest {
     }
 
     @Test
+    fun `an entry saved without its photo says so`() = runTest {
+        coEvery { repository.logWaste(any(), any(), any(), any(), match { it != null }) } throws IOException("disk full")
+        val vm = CountViewModel(repository, session)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.ui.collect { } } // the screen watching: the items only flow then
+        val photo = java.io.File.createTempFile("waste", ".jpg")
+        vm.photoDropped.test {
+            vm.openWaste("paneer")
+            vm.editWaste { it.copy(quantity = "0.5", reason = "spoiled", photo = photo) }
+            vm.saveWaste()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify { repository.logWaste("paneer", any(), "spoiled", null, null) } // the entry went without it
+        assertFalse(photo.exists())
+    }
+
+    @Test
     fun `a waste entry half typed is gone when the next person signs in`() = runTest {
         val vm = CountViewModel(repository, session)
         session.set(Tokens("a", "r"))
@@ -319,11 +337,18 @@ class PhotoFallbackTest {
     @Test
     fun `an entry whose photo can't be kept is saved without it`() = runTest {
         val tries = mutableListOf<java.io.File?>()
-        withPhotoOrWithout(java.io.File("x.jpg")) { p ->
+        val dropped = withPhotoOrWithout(java.io.File("x.jpg")) { p ->
             tries += p
             if (p != null) throw IOException("not an image")
         }
         assertEquals(listOf(java.io.File("x.jpg"), null), tries)
+        assertTrue(dropped) // so the screen can say the photo is missing
+    }
+
+    @Test
+    fun `a photo that was kept, or never taken, reports nothing dropped`() = runTest {
+        assertFalse(withPhotoOrWithout(java.io.File("x.jpg")) { })
+        assertFalse(withPhotoOrWithout(null) { })
     }
 }
 
