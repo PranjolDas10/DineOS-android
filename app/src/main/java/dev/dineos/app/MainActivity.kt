@@ -12,6 +12,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.dineos.app.data.Session
 import dev.dineos.app.ui.LoginScreen
 import dev.dineos.app.ui.LoginViewModel
+import dev.dineos.app.ui.OrdersViewModel
 import dev.dineos.app.ui.AppShell
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var session: Session
     private val login: LoginViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
+    private val orders: OrdersViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +41,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     !loaded -> Unit
                     tokens == null -> LoginScreen(login)
-                    else -> AppShell(today)
+                    else -> AppShell(today, orders)
                 }
             }
         }

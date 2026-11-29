@@ -12,11 +12,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.dineos.api.AuthApi
 import dev.dineos.api.ChecklistsApi
+import dev.dineos.api.OrdersApi
+import dev.dineos.app.data.AddOrders
 import dev.dineos.app.BuildConfig
 import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.BearerInterceptor
 import dev.dineos.app.data.ChecklistDao
 import dev.dineos.app.data.KeystoreVault
+import dev.dineos.app.data.OrderDao
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.TokenRefresher
 import kotlinx.serialization.KSerializer
@@ -31,6 +34,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.time.Clock
 import java.util.UUID
 import javax.inject.Singleton
 
@@ -82,11 +86,23 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun ordersApi(retrofit: Retrofit): OrdersApi = retrofit.create(OrdersApi::class.java)
+
+    @Provides
+    @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()
+
+    @Provides
+    fun orderDao(db: AppDatabase): OrderDao = db.orders()
+
+    /** "Today" and its midnight come from the phone's clock and zone; the phone is at the
+     * restaurant. A test passes a fixed clock instead. */
+    @Provides
+    fun clock(): Clock = Clock.systemDefaultZone()
 
     @Provides
     fun workManager(@ApplicationContext context: Context): WorkManager = WorkManager.getInstance(context)

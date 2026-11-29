@@ -93,8 +93,6 @@ class ChecklistRepository @Inject constructor(
             false
         }
     }
-
-    suspend fun clear() = dao.clearAll()
 }
 
 @HiltWorker

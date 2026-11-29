@@ -1,0 +1,126 @@
+package dev.dineos.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.dineos.api.model.OrderItemOut
+import dev.dineos.app.data.OrderRow
+import dev.dineos.app.data.OrdersRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.LocalDate
+import javax.inject.Inject
+
+/** The chips always offered, in this order, so the row doesn't reshuffle from day to day. A
+ * channel outside this list that shows up in the day's orders gets a chip after them. */
+val ChannelChips = listOf("ubereats", "doordash", "pickup", "dine_in")
+
+data class OrdersUi(
+    val day: LocalDate,
+    val today: LocalDate,
+    val channel: String? = null, // null: all channels
+    val channels: List<String> = ChannelChips,
+    val orders: List<OrderRow> = emptyList(), // the chosen channel's, cancelled ones included
+    val count: Int = 0, // orders that count: the chosen channel's, minus the cancelled
+    val totalCents: Long = 0,
+    val cancelled: Int = 0,
+    val refreshing: Boolean = true,
+    val offline: Boolean = false,
+) {
+    val isToday get() = day == today
+}
+
+/** The feed as the screen shows it. A cancelled order stays in the list, marked, but earned
+ * nothing, so it is left out of the count and the total (the web Orders page does the same). */
+fun ordersUi(rows: List<OrderRow>, day: LocalDate, today: LocalDate, channel: String?, refreshing: Boolean, offline: Boolean): OrdersUi {
+    val shown = if (channel == null) rows else rows.filter { it.channel == channel }
+    val kept = shown.filterNot { it.cancelled }
+    return OrdersUi(
+        day = day,
+        today = today,
+        channel = channel,
+        channels = ChannelChips + rows.map { it.channel }.distinct().filterNot { it in ChannelChips }.sorted(),
+        orders = shown,
+        count = kept.size,
+        totalCents = kept.sumOf { it.totalCents.toLong() },
+        cancelled = shown.size - kept.size,
+        refreshing = refreshing,
+        offline = offline,
+    )
+}
+
+/** The order open in the detail sheet. [items] is null while loading, and stays null with
+ * [failed] when the lines couldn't be fetched (the order itself still shows, from the cache). */
+data class OpenOrder(val order: OrderRow, val items: List<OrderItemOut>? = null, val failed: Boolean = false)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class OrdersViewModel @Inject constructor(private val repository: OrdersRepository, private val clock: Clock) : ViewModel() {
+    private val day = MutableStateFlow(LocalDate.now(clock))
+    private val channel = MutableStateFlow<String?>(null)
+    private val refreshing = MutableStateFlow(true)
+    private val offline = MutableStateFlow(false)
+    private val _open = MutableStateFlow<OpenOrder?>(null)
+
+    val open: StateFlow<OpenOrder?> = _open
+
+    // The rows travel with the day they were read for, so a day change never pairs the new
+    // day's header with the old day's rows for a frame.
+    private val rows = day.flatMapLatest { d -> repository.day(d).map { d to it } }
+
+    val ui: StateFlow<OrdersUi> =
+        combine(rows, channel, refreshing, offline) { (d, list), c, busy, off ->
+            ordersUi(list, d, LocalDate.now(clock), c, busy, off)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrdersUi(day.value, day.value))
+
+    private var loading: Job? = null
+
+    /** A newer load cancels the one in flight: tapping back three days must not let a slow
+     * reply for an earlier day land last and replace the cache (and the offline flag). */
+    fun refresh() {
+        val d = day.value
+        loading?.cancel()
+        loading = viewModelScope.launch {
+            refreshing.value = true
+            val loaded = repository.load(d, clock.zone)
+            ensureActive() // a load cancelled after it failed must not report its failure
+            offline.value = !loaded
+            refreshing.value = false
+        }
+    }
+
+    /** Any day up to today; the future has no orders. */
+    fun selectDay(d: LocalDate) {
+        val today = LocalDate.now(clock)
+        day.value = if (d.isAfter(today)) today else d
+        refresh()
+    }
+
+    fun selectChannel(c: String?) {
+        channel.value = c
+    }
+
+    fun openOrder(row: OrderRow) {
+        _open.value = OpenOrder(row)
+        viewModelScope.launch {
+            val detail = repository.detail(row.id)
+            // Only if this order is still the open one: a slow reply must not land in another.
+            _open.update { if (it?.order?.id == row.id) it.copy(items = detail?.items, failed = detail == null) else it }
+        }
+    }
+
+    fun closeOrder() {
+        _open.value = null
+    }
+}

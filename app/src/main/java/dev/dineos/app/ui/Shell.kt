@@ -82,7 +82,7 @@ private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:D
 /** The signed-in app: a bottom bar over five tabs. Back from any tab returns to Today, and Back
  * on Today leaves the app, which the system previews with the predictive-back animation. */
 @Composable
-fun AppShell(today: TodayViewModel) {
+fun AppShell(today: TodayViewModel, orders: OrdersViewModel) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val enter = settleIn()
@@ -144,11 +144,7 @@ fun AppShell(today: TodayViewModel) {
                     EmptyState(R.drawable.lucide_package, R.string.count_empty_title, R.string.count_empty_body)
                 }
             }
-            composable<OrdersRoute> {
-                TabScreen(R.string.tab_orders) {
-                    EmptyState(R.drawable.lucide_receipt_text, R.string.orders_empty_title, R.string.orders_empty_body)
-                }
-            }
+            composable<OrdersRoute> { OrdersScreen(orders) }
             composable<MoreRoute> { MoreScreen(today) }
         }
     }
