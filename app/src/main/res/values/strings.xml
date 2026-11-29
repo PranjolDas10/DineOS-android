@@ -32,7 +32,22 @@
         <item quantity="other">Offline, %1$d unsent</item>
     </plurals>
 
-    <string name="menu_more">More</string>
+    <string name="tab_today">Today</string>
+    <string name="tab_scan">Scan</string>
+    <string name="tab_count">Count</string>
+    <string name="tab_count_title">Stock count</string>
+    <string name="tab_orders">Orders</string>
+    <string name="tab_more">More</string>
+
+    <string name="scan_title">Scan invoice</string>
+    <string name="scan_empty_title">The camera is coming to this tab</string>
+    <string name="scan_empty_body">Until it does, upload invoice photos under Receipts on the dashboard. They show up for review there.</string>
+    <string name="count_empty_title">Stock counts aren\'t on the phone yet</string>
+    <string name="count_empty_body">Counting here will work offline, like the closing checklist, and sync when there is a connection.</string>
+    <string name="orders_empty_title">The order feed isn\'t on the phone yet</string>
+    <string name="orders_empty_body">Today\'s orders from every channel are on the dashboard\'s Orders page.</string>
+    <string name="more_sync">Sync</string>
+
     <string name="menu_sign_out">Sign out</string>
     <string name="stay_signed_in">Stay signed in</string>
     <string name="sign_out_unsent_title">Some check-offs haven\'t been sent</string>

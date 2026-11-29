@@ -12,7 +12,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.dineos.app.data.Session
 import dev.dineos.app.ui.LoginScreen
 import dev.dineos.app.ui.LoginViewModel
-import dev.dineos.app.ui.TodayScreen
+import dev.dineos.app.ui.AppShell
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
 import kotlinx.coroutines.launch
@@ -27,18 +27,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        lifecycleScope.launch { session.load() }
+        lifecycleScope.launch { session.ensureLoaded() }
         setContent {
             DineTheme {
                 val loaded by session.loaded.collectAsStateWithLifecycle()
                 val tokens by session.tokens.collectAsStateWithLifecycle()
-                // Two destinations, chosen by one fact (signed in or not): no navigation
-                // library until there is a third screen. Nothing is drawn until the saved
-                // session has been read, so a signed-in owner never sees the sign-in form flash.
+                // Signed in or not is one fact, not a place to navigate to, so sign-in sits outside
+                // the tabs' navigation: signing out can't leave a tab on the back stack. Nothing is
+                // drawn until the saved session has been read, so a signed-in owner never sees the
+                // sign-in form flash.
                 when {
                     !loaded -> Unit
                     tokens == null -> LoginScreen(login)
-                    else -> TodayScreen(today)
+                    else -> AppShell(today)
                 }
             }
         }

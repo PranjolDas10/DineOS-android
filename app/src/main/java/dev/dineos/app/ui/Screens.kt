@@ -1,6 +1,5 @@
 package dev.dineos.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -33,33 +32,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
@@ -156,17 +145,19 @@ fun LoginScreen(vm: LoginViewModel) {
 
 /** An icon with its words: a state is never told by color alone. */
 @Composable
-private fun Status(icon: ImageVector, text: String, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+internal fun Status(icon: ImageVector, text: String, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         Text(text, color = color, style = MaterialTheme.typography.labelLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** The icon, words and color for a sync state; the Today chip and the More screen's sync row
+ * say the same thing. */
 @Composable
-private fun SyncChip(sync: SyncState) {
+internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
     val tokens = LocalTokens.current
-    val (icon, text, color) = when (sync) {
+    return when (sync) {
         SyncState.Synced -> Triple(Icons.Rounded.Check, stringResource(R.string.sync_synced), tokens.fgMuted)
         is SyncState.Pending -> Triple(Icons.Rounded.Refresh, pluralStringResource(R.plurals.sync_pending, sync.count, sync.count), tokens.fgMuted)
         is SyncState.Offline -> Triple(
@@ -175,15 +166,21 @@ private fun SyncChip(sync: SyncState) {
             tokens.warn,
         )
     }
+}
+
+@Composable
+private fun SyncChip(sync: SyncState) {
+    val (icon, text, color) = syncStatus(sync)
     Status(
         icon,
         text,
         color,
         // Polite: the count changing is worth saying, but never over something else.
-        // The cap keeps the longest state ("Offline, 12 unsent") from squeezing the title and the
-        // overflow button out of the app bar at a large font scale.
+        // The cap keeps the longest state ("Offline, 12 unsent") from squeezing the title out of
+        // the app bar at a large font scale.
         Modifier
             .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(end = 12.dp)
             .widthIn(max = 160.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -196,10 +193,6 @@ private fun SyncChip(sync: SyncState) {
 @Composable
 fun TodayScreen(vm: TodayViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    // Saved: a rotation or a trip through the camera must not silently close the menu or the
-    // dialog that is asking about unsent check-offs.
-    var menuOpen by rememberSaveable { mutableStateOf(false) }
-    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     // Refresh whenever the screen appears (also after signing in again), not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
 
@@ -207,28 +200,7 @@ fun TodayScreen(vm: TodayViewModel) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.today_title)) },
-                actions = {
-                    SyncChip(ui.sync)
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.MoreVert, stringResource(R.string.menu_more))
-                    }
-                    DropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        // A floating panel is told apart by its edge here, not by a tonal lift or
-                        // a shadow: both are invisible against a near-black page.
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_sign_out)) },
-                            onClick = {
-                                menuOpen = false
-                                // Unsent check-offs die with the local data: ask before losing them.
-                                if (ui.sync == SyncState.Synced) vm.signOut() else confirmSignOut = true
-                            },
-                        )
-                    }
-                },
+                actions = { SyncChip(ui.sync) },
             )
         },
     ) { padding ->
@@ -251,18 +223,6 @@ fun TodayScreen(vm: TodayViewModel) {
                 }
             }
         }
-    }
-
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = { Text(stringResource(R.string.sign_out_unsent_title)) },
-            text = { Text(stringResource(R.string.sign_out_unsent_body)) },
-            confirmButton = {
-                TextButton(onClick = { confirmSignOut = false; vm.signOut() }) { Text(stringResource(R.string.menu_sign_out)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.stay_signed_in)) } },
-        )
     }
 }
 
