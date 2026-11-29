@@ -36,6 +36,7 @@ class TokenRefresherTest {
     private val server = MockWebServer()
     private val refreshes = AtomicInteger()
     private var refreshCode = 200
+    private var duringRefresh: () -> Unit = {}
     private val vault = MemoryVault(Tokens("old", "refresh-1"))
     private val session = Session(vault)
     private lateinit var client: OkHttpClient
@@ -46,6 +47,7 @@ class TokenRefresherTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.url.encodedPath == "/v1/auth/refresh" -> {
                     refreshes.incrementAndGet()
+                    duringRefresh()
                     Thread.sleep(50) // long enough for the other requests to pile up behind the lock
                     val pair = """{"access_token":"new","refresh_token":"refresh-2","token_type":"bearer","expires_in":900}"""
                     MockResponse(code = refreshCode, body = if (refreshCode == 200) pair else "{}")
@@ -108,6 +110,14 @@ class TokenRefresherTest {
         assertEquals(401, get())
         assertNull(session.tokens.value)
         assertNull(vault.saved)
+    }
+
+    @Test
+    fun `a refresh that finishes after sign-out does not sign back in`() {
+        duringRefresh = { runBlocking { session.set(null) } }
+        assertEquals(401, get())
+        assertNull(session.tokens.value)
+        assertNull("the old session's new pair never reaches disk", vault.saved)
     }
 
     @Test

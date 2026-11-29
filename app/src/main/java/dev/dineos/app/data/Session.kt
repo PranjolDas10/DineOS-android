@@ -20,6 +20,7 @@ class Session(private val vault: TokenVault) {
     private val _tokens = MutableStateFlow<Tokens?>(null)
     private val _loaded = MutableStateFlow(false)
     private val loading = Mutex()
+    private val writing = Mutex() // makes replace()'s compare and its write one step
 
     /** null = signed out (or not loaded yet: check [loaded] before showing the sign-in screen). */
     val tokens: StateFlow<Tokens?> = _tokens
@@ -37,7 +38,20 @@ class Session(private val vault: TokenVault) {
         }
     }
 
-    suspend fun set(tokens: Tokens?) {
+    /** Sign-in and sign-out: replaces whatever is there. */
+    suspend fun set(tokens: Tokens?) = writing.withLock { write(tokens) }
+
+    /** A refresh's result: written only if [from] is still the current refresh token, and
+     * whether it was. A refresh can finish after the owner signed out (or signed in again);
+     * writing its pair then would silently sign the old session back in. */
+    suspend fun replace(from: String, tokens: Tokens?): Boolean = writing.withLock {
+        ensureLoaded()
+        if (_tokens.value?.refresh != from) return false
+        write(tokens)
+        true
+    }
+
+    private suspend fun write(tokens: Tokens?) {
         ensureLoaded() // or a load still to come would overwrite these with the old pair
         vault.write(tokens)
         _tokens.value = tokens
