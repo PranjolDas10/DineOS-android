@@ -55,7 +55,8 @@ class TokenRefresherTest {
             }
         }
         server.start()
-        runBlocking { session.load() }
+        // The session is not loaded here on purpose: like a process WorkManager starts for a
+        // sync, no screen has read the vault before the first request.
         val bare = OkHttpClient()
         client = bare.newBuilder()
             .addInterceptor(BearerInterceptor(session))
@@ -68,6 +69,20 @@ class TokenRefresherTest {
 
     private fun get(path: String = "/v1/checklists/today") =
         client.newCall(Request.Builder().url(server.url(path)).build()).execute().use { it.code }
+
+    @Test
+    fun `a process started for background work sends the saved token`() {
+        vault.saved = Tokens("new", "refresh-1")
+        assertEquals(200, get())
+        assertEquals("no refresh needed: the saved token was sent", 0, refreshes.get())
+    }
+
+    @Test
+    fun `tokens set before the vault is read survive the read`() = runBlocking {
+        session.set(Tokens("mine", "refresh-9"))
+        session.ensureLoaded()
+        assertEquals(Tokens("mine", "refresh-9"), session.tokens.value)
+    }
 
     @Test
     fun `an expired access token is refreshed and the request retried`() {

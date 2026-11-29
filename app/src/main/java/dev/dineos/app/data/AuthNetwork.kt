@@ -21,6 +21,10 @@ private fun Request.withToken(access: String) = newBuilder().header("Authorizati
 class BearerInterceptor(private val session: Session) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        // Every request passes here first, so this is the one place a process started for
+        // background work (no activity, nothing loaded) picks up the saved tokens. OkHttp runs
+        // interceptors on its own threads, and after the first call this returns at once.
+        runBlocking { session.ensureLoaded() }
         val access = session.tokens.value?.access
         return chain.proceed(if (access == null || request.isAuthCall()) request else request.withToken(access))
     }
