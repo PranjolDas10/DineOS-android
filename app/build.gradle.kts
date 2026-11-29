@@ -67,7 +67,7 @@ openApiGenerate {
     // Only the endpoints the app uses; the rest of the API is the web dashboard's.
     // No ApiClient or adapters: the app builds its own Retrofit. CollectionFormats is the one
     // support file the generated interfaces import.
-    globalProperties = mapOf("apis" to "Auth,Checklists", "models" to "", "supportingFiles" to "CollectionFormats.kt")
+    globalProperties = mapOf("apis" to "Auth,Checklists,Orders", "models" to "", "supportingFiles" to "CollectionFormats.kt")
     generateApiTests = false
     generateModelTests = false
 }
@@ -104,4 +104,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)
+    testImplementation(libs.mockk)
+    testImplementation(libs.turbine)
 }
