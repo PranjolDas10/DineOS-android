@@ -39,8 +39,11 @@ class LoginViewModel @Inject constructor(private val auth: AuthApi, private val 
     var error by mutableStateOf<Int?>(null)
         private set
 
+    /** The button and the keyboard's Done action share this, so Done on an empty form sends nothing. */
+    val canSignIn get() = !busy && email.isNotBlank() && password.isNotEmpty()
+
     fun signIn() {
-        if (busy) return
+        if (!canSignIn) return
         busy = true
         error = null
         viewModelScope.launch {
@@ -48,7 +51,12 @@ class LoginViewModel @Inject constructor(private val auth: AuthApi, private val 
                 val reply = auth.login(LoginIn(email = email.trim(), password = password))
                 val pair = reply.body()
                 when {
-                    pair != null -> session.set(Tokens(pair.accessToken, pair.refreshToken))
+                    // This ViewModel outlives the session: without the reset, the form after
+                    // sign-out still holds the password, one tap from signing the owner back in.
+                    pair != null -> {
+                        password = ""
+                        session.set(Tokens(pair.accessToken, pair.refreshToken))
+                    }
                     reply.code() == 401 || reply.code() == 422 -> error = R.string.login_wrong
                     reply.code() == 429 -> error = R.string.login_slow_down
                     else -> error = R.string.login_failed

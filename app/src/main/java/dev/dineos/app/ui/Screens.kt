@@ -142,7 +142,7 @@ fun LoginScreen(vm: LoginViewModel) {
                 }
                 Button(
                     onClick = vm::signIn,
-                    enabled = !vm.busy && vm.email.isNotBlank() && vm.password.isNotEmpty(),
+                    enabled = vm.canSignIn,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) {
