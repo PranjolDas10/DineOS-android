@@ -1,16 +1,40 @@
 package dev.dineos.app
 
+import dev.dineos.api.ChecklistsApi
+import dev.dineos.api.model.PhotoIn
+import dev.dineos.api.model.RunOut
+import dev.dineos.api.model.Today
+import dev.dineos.api.model.UploadUrlOut
+import dev.dineos.app.data.ChecklistDao
+import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.data.PendingCheck
+import dev.dineos.app.data.PendingPhoto
 import dev.dineos.app.data.merge
 import dev.dineos.app.data.uuid7
 import dev.dineos.app.ui.SyncState
 import dev.dineos.app.ui.groupRuns
 import dev.dineos.app.ui.syncState
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import retrofit2.Response
 import java.time.Instant
+import java.util.UUID
 
 class ChecklistTest {
     private fun row(item: String, checked: Boolean, run: String = "run") =
@@ -57,5 +81,86 @@ class ChecklistTest {
         assertEquals(SyncState.Synced, syncState(pending = 0, offline = false))
         assertEquals(SyncState.Pending(2), syncState(pending = 2, offline = false))
         assertEquals(SyncState.Offline(2), syncState(pending = 2, offline = true))
+    }
+}
+
+class CheckPhotoMergeTest {
+    private fun row(checked: Boolean, photo: Boolean = false) = ItemRow("run", "fryer", "Closing", "2026-11-15T04:00:00Z", 0, "Fryer", checked, photo)
+    private fun op(id: String, checked: Boolean) = PendingCheck(id, "run", "fryer", checked, "2026-11-15T03:00:00Z")
+    private val photo = PendingPhoto("02", "run", "fryer")
+
+    @Test
+    fun `a photo shows only while its check is the item's latest`() {
+        // Proof taken here: its check and its photo both unsent.
+        assertTrue(merge(listOf(row(false)), listOf(op("02", true)), listOf(photo)).single().photo)
+        // Unchecked afterwards: the server will show no photo, so neither does the phone.
+        assertEquals(row(false), merge(listOf(row(false)), listOf(op("02", true), op("03", false)), listOf(photo)).single())
+        // The check has synced, the photo hasn't yet.
+        assertTrue(merge(listOf(row(true)), emptyList(), listOf(photo)).single().photo)
+        // A plain re-check is a new check event without a photo.
+        assertFalse(merge(listOf(row(true, photo = true)), listOf(op("04", true)), emptyList()).single().photo)
+    }
+}
+
+/** The photo queue behind the checks, against a real HTTP server standing in for storage. */
+class CheckPhotoSyncTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val storage = MockWebServer()
+    private val api = mockk<ChecklistsApi>()
+    private val dao = mockk<ChecklistDao>(relaxed = true)
+    private val check = op(UUID(7, 1).toString())
+
+    private fun op(id: String) = PendingCheck(id, UUID(1, 1).toString(), UUID(2, 2).toString(), true, "2026-11-15T03:00:00Z")
+
+    @Before
+    fun start() {
+        storage.start()
+        folder.newFile("${check.id}.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        coEvery { dao.photos() } returns listOf(PendingPhoto(check.id, check.runId, check.itemId))
+        coEvery { api.checklistUploadUrl(any()) } returns Response.success(UploadUrlOut("t/checklists/p.jpg", storage.url("/up").toString(), 600))
+        coEvery { api.today() } returns Response.success(Today(date = "2026-11-15", runs = emptyList()))
+        storage.enqueue(MockResponse(code = 200))
+    }
+
+    @After
+    fun stop() = storage.close()
+
+    private fun repository() = ChecklistRepository(api, dao, mockk(relaxed = true), OkHttpClient(), folder.root)
+
+    @Test
+    fun `a photo whose check the server doesn't have yet waits for the next run`() = runTest {
+        coEvery { api.attachCheckPhoto(any(), any()) } returns Response.error(404, "".toResponseBody())
+        val repo = repository()
+
+        assertFalse(repo.sync())
+
+        assertFalse(repo.offline.value) // the server answered; this is waiting, not offline
+        coVerify { dao.photoStored(check.id, "t/checklists/p.jpg") } // kept, so a retry skips the upload
+        coVerify(exactly = 0) { dao.deletePhotos(any()) }
+        assertTrue(folder.root.resolve("${check.id}.jpg").exists())
+    }
+
+    @Test
+    fun `an attached photo leaves the phone`() = runTest {
+        val sent = slot<PhotoIn>()
+        coEvery { api.attachCheckPhoto(UUID.fromString(check.id), capture(sent)) } returns Response.success(mockk<RunOut>())
+
+        assertTrue(repository().sync())
+
+        assertEquals("t/checklists/p.jpg", sent.captured.objectKey)
+        coVerify { dao.deletePhotos(listOf(check.id)) }
+        assertFalse(folder.root.resolve("${check.id}.jpg").exists())
+    }
+
+    @Test
+    fun `a check the server refuses takes its photo with it`() = runTest {
+        coEvery { dao.pending() } returns listOf(check)
+        coEvery { api.recordChecks(any(), any()) } returns Response.error(404, "".toResponseBody())
+        coEvery { dao.photos() } returns emptyList()
+
+        assertTrue(repository().sync())
+
+        coVerify { dao.deletePhotos(listOf(check.id)) }
+        assertFalse(folder.root.resolve("${check.id}.jpg").exists())
     }
 }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -30,20 +29,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -62,22 +58,26 @@ import kotlinx.serialization.Serializable
 
 // Type-safe routes: a destination is a type, so a typo is a compile error, and a later route
 // with arguments (a receipt id) is a data class instead of a string template.
+@Serializable data object TodayGraph
 @Serializable data object TodayRoute
+@Serializable data class ProofPhotoRoute(val runId: String, val itemId: String)
 @Serializable data object ScanRoute
 // The Scan tab is a small graph: the camera, the receipts list, one receipt's review. The bar
 // keeps Scan selected on all three.
 @Serializable data object ScanGraph
 @Serializable data object ReceiptsRoute
 @Serializable data class ReviewRoute(val id: String)
+@Serializable data object CountGraph
 @Serializable data object CountRoute
+@Serializable data object WastePhotoRoute
 @Serializable data object OrdersRoute
 @Serializable data object MoreRoute
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
-    Today(TodayRoute, R.string.tab_today, R.drawable.lucide_list_checks),
+    Today(TodayGraph, R.string.tab_today, R.drawable.lucide_list_checks),
     Scan(ScanGraph, R.string.tab_scan, R.drawable.lucide_scan_line),
-    Count(CountRoute, R.string.tab_count, R.drawable.lucide_package),
+    Count(CountGraph, R.string.tab_count, R.drawable.lucide_package),
     Orders(OrdersRoute, R.string.tab_orders, R.drawable.lucide_receipt_text),
     More(MoreRoute, R.string.tab_more, R.drawable.lucide_menu),
 }
@@ -85,7 +85,7 @@ private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:D
 /** The signed-in app: a bottom bar over five tabs. Back from any tab returns to Today, and Back
  * on Today leaves the app, which the system previews with the predictive-back animation. */
 @Composable
-fun AppShell(today: TodayViewModel, orders: OrdersViewModel, receipts: ReceiptsViewModel, review: ReviewViewModel) {
+fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewModel, receipts: ReceiptsViewModel, review: ReviewViewModel) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val enter = settleIn()
@@ -133,14 +133,22 @@ fun AppShell(today: TodayViewModel, orders: OrdersViewModel, receipts: ReceiptsV
     ) { padding ->
         NavHost(
             nav,
-            startDestination = TodayRoute,
+            startDestination = TodayGraph,
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             enterTransition = { enter },
             exitTransition = { exit },
             popEnterTransition = { enter },
             popExitTransition = { exit },
         ) {
-            composable<TodayRoute> { TodayScreen(today) }
+            // Today and Count each own a camera screen for one photo; nested so the bar keeps the
+            // tab selected while it's open.
+            navigation<TodayGraph>(startDestination = TodayRoute) {
+                composable<TodayRoute> { TodayScreen(today, onProve = { nav.navigate(ProofPhotoRoute(it.runId, it.itemId)) }) }
+                composable<ProofPhotoRoute> { entry ->
+                    val route = entry.toRoute<ProofPhotoRoute>()
+                    CaptureScreen(R.string.capture_proof_title, onPhoto = { today.prove(route.runId, route.itemId, it); nav.popBackStack() }, onBack = { nav.popBackStack() })
+                }
+            }
             navigation<ScanGraph>(startDestination = ScanRoute) {
                 composable<ScanRoute> { ScanScreen(receipts, onReceipts = { nav.navigate(ReceiptsRoute) }) }
                 composable<ReceiptsRoute> { ReceiptsScreen(receipts, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(ReviewRoute(it)) }) }
@@ -153,9 +161,10 @@ fun AppShell(today: TodayViewModel, orders: OrdersViewModel, receipts: ReceiptsV
                     )
                 }
             }
-            composable<CountRoute> {
-                TabScreen(R.string.tab_count_title) {
-                    EmptyState(R.drawable.lucide_package, R.string.count_empty_title, R.string.count_empty_body)
+            navigation<CountGraph>(startDestination = CountRoute) {
+                composable<CountRoute> { CountScreen(count, onWastePhoto = { nav.navigate(WastePhotoRoute) }) }
+                composable<WastePhotoRoute> {
+                    CaptureScreen(R.string.capture_waste_title, onPhoto = { count.wastePhoto(it); nav.popBackStack() }, onBack = { nav.popBackStack() })
                 }
             }
             composable<OrdersRoute> { OrdersScreen(orders) }
@@ -169,20 +178,6 @@ fun AppShell(today: TodayViewModel, orders: OrdersViewModel, receipts: ReceiptsV
 private fun TabScreen(@StringRes title: Int, content: @Composable () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(title)) }) }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) { content() }
-    }
-}
-
-/** A feature that isn't on the phone yet says so, and says where to do it today. */
-@Composable
-private fun EmptyState(@DrawableRes icon: Int, @StringRes title: Int, @StringRes body: Int) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
-        Text(stringResource(title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-        Text(stringResource(body), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp))
     }
 }
 

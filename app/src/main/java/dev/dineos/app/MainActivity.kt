@@ -17,6 +17,7 @@ import dev.dineos.app.ui.OrdersViewModel
 import dev.dineos.app.ui.ReceiptsViewModel
 import dev.dineos.app.ui.ReviewViewModel
 import dev.dineos.app.ui.AppShell
+import dev.dineos.app.ui.CountViewModel
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var session: Session
     private val login: LoginViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
+    private val count: CountViewModel by viewModels()
     private val orders: OrdersViewModel by viewModels()
     private val receipts: ReceiptsViewModel by viewModels()
     private val review: ReviewViewModel by viewModels()
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
                         }
                         LoginScreen(login)
                     }
-                    else -> AppShell(today, orders, receipts, review)
+                    else -> AppShell(today, count, orders, receipts, review)
                 }
             }
         }
