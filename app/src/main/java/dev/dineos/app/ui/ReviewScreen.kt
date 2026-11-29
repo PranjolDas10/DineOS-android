@@ -78,6 +78,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -113,6 +116,9 @@ private fun lucide(@DrawableRes id: Int) = ImageVector.vectorResource(id)
 fun ReviewScreen(vm: ReviewViewModel, receiptId: String, onBack: () -> Unit, onScanNext: () -> Unit) {
     val screen by vm.screen.collectAsStateWithLifecycle()
     LaunchedEffect(receiptId) { vm.open(receiptId) }
+    // A phone on its side is too short for a pinned save bar: it scrolls with the lines instead.
+    val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
+    val saveBar = (screen as? ReviewScreen.Ready)?.takeIf { it.state.editable }?.let { ready -> @Composable { SaveBar(ready, vm::save) } }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -120,7 +126,7 @@ fun ReviewScreen(vm: ReviewViewModel, receiptId: String, onBack: () -> Unit, onS
                 navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.lucide_arrow_left), stringResource(R.string.back)) } },
             )
         },
-        bottomBar = { (screen as? ReviewScreen.Ready)?.takeIf { it.state.editable }?.let { SaveBar(it, vm::save) } },
+        bottomBar = { if (!short) saveBar?.invoke() },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (val s = screen) {
@@ -139,7 +145,7 @@ fun ReviewScreen(vm: ReviewViewModel, receiptId: String, onBack: () -> Unit, onS
                     Button(onClick = onScanNext, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.review_scan_next)) }
                     SecondaryButton(stringResource(R.string.review_back_to_list), onClick = onBack, modifier = Modifier.fillMaxWidth())
                 }
-                is ReviewScreen.Ready -> ReviewBody(s.state, vm)
+                is ReviewScreen.Ready -> ReviewBody(s.state, vm, footer = if (short) saveBar else null, photoHeight = if (short) 160.dp else 220.dp)
             }
         }
     }
@@ -155,14 +161,14 @@ private fun Centered(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ReviewBody(state: ReviewState, vm: ReviewViewModel) {
+private fun ReviewBody(state: ReviewState, vm: ReviewViewModel, footer: (@Composable () -> Unit)?, photoHeight: Dp) {
     // Saved across rotation: which line's editor is open, and whether the photo is.
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var photo by rememberSaveable { mutableStateOf(false) }
     val row = @Composable { line: ReceiptLineOut -> LineRow(state, line, onOpen = if (state.editable) ({ editing = line.id.toString() }) else null) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "photo") { Photo(state, onOpen = { photo = true }) }
+        item(key = "photo") { Photo(state, photoHeight, onOpen = { photo = true }) }
         item(key = "header") { Header(state, vm) }
         if (state.check.isNotEmpty()) {
             item(key = "check-title") {
@@ -182,6 +188,7 @@ private fun ReviewBody(state: ReviewState, vm: ReviewViewModel) {
             }
             items(state.fine, key = { it.id.toString() }) { row(it) }
         }
+        if (footer != null) item(key = "save") { footer() }
     }
 
     editing?.let { id ->
@@ -193,13 +200,13 @@ private fun ReviewBody(state: ReviewState, vm: ReviewViewModel) {
 }
 
 @Composable
-private fun Photo(state: ReviewState, onOpen: () -> Unit) {
+private fun Photo(state: ReviewState, height: Dp, onOpen: () -> Unit) {
     val label = stringResource(R.string.review_photo, state.receipt.supplierName ?: stringResource(R.string.receipt_unnamed))
     Box(
         Modifier
             .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
             .fillMaxWidth()
-            .height(220.dp)
+            .height(height)
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, LocalTokens.current.line, RoundedCornerShape(12.dp))
             .background(LocalTokens.current.surfaceSunken)
@@ -328,7 +335,8 @@ private fun LineRow(state: ReviewState, line: ReceiptLineOut, onOpen: (() -> Uni
     val id = line.id.toString()
     val decided = state.decisions[id]
     val auto = state.autos[id]
-    val flagged = line.needsReview && decided == null
+    // A saved receipt has nothing left to review: its lines show what they were saved as.
+    val flagged = state.editable && line.needsReview && decided == null
     val pct = percent(line.confidence)
     val shape = RoundedCornerShape(12.dp)
     Column(
@@ -350,6 +358,11 @@ private fun LineRow(state: ReviewState, line: ReceiptLineOut, onOpen: (() -> Uni
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("${amount(decided?.quantity ?: line.quantity)} ${decided?.unit ?: line.unit}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
+                    !state.editable -> Status(
+                        lucide(R.drawable.lucide_circle_check),
+                        state.ingredient(line.ingredientId?.toString())?.name ?: stringResource(R.string.review_not_ingredient),
+                        tokens.ok,
+                    )
                     decided != null -> {
                         val ing = state.ingredient(decided.ingredientId)
                         Status(

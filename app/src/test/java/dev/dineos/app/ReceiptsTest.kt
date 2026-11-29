@@ -304,6 +304,17 @@ class UploadQueueTest {
     }
 
     @Test
+    fun `a key the server rejects is forgotten, so the next try uploads the photo afresh`() = runTest {
+        val id = UUID(7, 5).toString()
+        queue(id, objectKey = "stale/receipts/x.jpg")
+        coEvery { api.createReceipt(any()) } returns Response.error(422, "".toResponseBody())
+
+        assertFalse(repository().upload())
+        assertEquals(listOf(PendingUpload(id, null)), dao.rows.value)
+        assertTrue(folder.root.resolve("$id.jpg").exists())
+    }
+
+    @Test
     fun `a photo storage refuses stays queued, and the next one still goes`() = runTest {
         val stuck = UUID(7, 3).toString()
         val next = UUID(7, 4).toString()
@@ -326,7 +337,7 @@ private class FakeUploadDao : UploadDao {
     override suspend fun insert(upload: PendingUpload) {
         rows.value = rows.value + upload
     }
-    override suspend fun stored(id: String, key: String) {
+    override suspend fun stored(id: String, key: String?) {
         rows.value = rows.value.map { if (it.id == id) it.copy(objectKey = key) else it }
     }
     override suspend fun delete(id: String) {

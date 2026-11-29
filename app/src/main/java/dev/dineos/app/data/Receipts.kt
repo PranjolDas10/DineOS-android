@@ -88,7 +88,7 @@ interface UploadDao {
     suspend fun insert(upload: PendingUpload)
 
     @Query("UPDATE pending_uploads SET objectKey = :key WHERE id = :id")
-    suspend fun stored(id: String, key: String)
+    suspend fun stored(id: String, key: String?)
 
     @Query("DELETE FROM pending_uploads WHERE id = :id")
     suspend fun delete(id: String)
@@ -125,7 +125,7 @@ data class ConfirmLineBody(
 
 interface ConfirmApi {
     @POST("v1/receipts/{id}/confirm")
-    suspend fun confirm(@Path("id") id: String, @Body body: ConfirmBody, @Header("If-Match") ifMatch: String): Response<ReceiptDetail>
+    suspend fun confirm(@Path("id") id: String, @Body body: ConfirmBody, @Header("If-Match") ifMatch: String): Response<Unit>
 }
 
 sealed interface ConfirmResult {
@@ -210,7 +210,14 @@ class ReceiptsRepository @Inject constructor(
         }
         val key = upload.objectKey ?: put(file).also { dao.stored(upload.id, it) }
         val reply = api.createReceipt(ReceiptCreate(objectKey = key, id = UUID.fromString(upload.id)))
-        if (!reply.isSuccessful) throw IOException("HTTP ${reply.code()}")
+        if (!reply.isSuccessful) {
+            // A 4xx other than auth or rate limits means the server won't take this object key
+            // (stale or not this tenant's): forget it so the next try uploads afresh, instead
+            // of repeating a request that can't succeed. The photo itself stays queued.
+            val code = reply.code()
+            if (code in 400..499 && code != 401 && code != 408 && code != 429) dao.stored(upload.id, null)
+            throw IOException("HTTP $code")
+        }
         dao.delete(upload.id)
         file.delete()
     }

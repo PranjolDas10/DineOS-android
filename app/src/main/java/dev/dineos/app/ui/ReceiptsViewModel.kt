@@ -11,6 +11,7 @@ import dev.dineos.app.data.ConfirmBody
 import dev.dineos.app.data.ConfirmLineBody
 import dev.dineos.app.data.ConfirmResult
 import dev.dineos.app.data.ReceiptsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.IOException
 import java.io.InputStream
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -149,7 +149,9 @@ class ReviewViewModel @Inject constructor(private val repository: ReceiptsReposi
     /** Opens a receipt. Opening the one already open keeps the decisions made so far (a
      * rotation, or coming back from the photo). */
     fun open(receiptId: String) {
-        if (receiptId == id && _screen.value !is ReviewScreen.Unavailable) return
+        // Only a review in progress is kept; a saved or failed one is fetched again, so a
+        // receipt confirmed a moment ago opens read-only instead of on "Saved".
+        if (receiptId == id && _screen.value is ReviewScreen.Ready) return
         id = receiptId
         _screen.value = ReviewScreen.Loading
         viewModelScope.launch { _screen.value = fetch(receiptId) }
@@ -163,6 +165,12 @@ class ReviewViewModel @Inject constructor(private val repository: ReceiptsReposi
     }
 
     fun retry() = id?.let { id = null; open(it) }
+
+    /** Sign-out: the next person must not see this receipt. */
+    fun close() {
+        id = null
+        _screen.value = ReviewScreen.Loading
+    }
 
     private fun edit(change: (ReviewState) -> ReviewState) = _screen.update {
         if (it is ReviewScreen.Ready && !it.saving) it.copy(state = change(it.state), problem = null) else it
@@ -258,12 +266,21 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
             _note.value = try {
                 repository.add(open)
                 ScanNote.Queued
-            } catch (_: IOException) {
-                ScanNote.Unreadable
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ScanNote.Unreadable // an unreadable file, a revoked picker URI, a corrupt image
+            } catch (_: OutOfMemoryError) {
+                ScanNote.Unreadable // a photo too large to decode, even reduced
             } finally {
                 then()
             }
         }
+    }
+
+    /** Sign-out: forget the list, so the next person never sees this restaurant's receipts. */
+    fun clear() {
+        receipts.value = null
+        _note.value = null
     }
 
     fun noteShown() {

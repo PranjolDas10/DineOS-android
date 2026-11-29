@@ -79,7 +79,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.api.model.ReceiptOut
@@ -125,7 +127,7 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
         granted = cameraAllowed(context)
         onPauseOrDispose {}
     }
-    LaunchedEffect(Unit) { vm.watch() }
+    WatchWhileStarted(vm)
     Notes(vm, snackbar)
 
     // CameraX's controller: preview, tap-to-focus and capture in one object, bound to this
@@ -191,17 +193,31 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
                     }
                 }
             }
-            val controls = @Composable {
-                SideAction(R.drawable.lucide_image, stringResource(R.string.scan_gallery), stringResource(R.string.scan_gallery_action)) {
+            val gallery = @Composable { compact: Boolean ->
+                SideAction(R.drawable.lucide_image, stringResource(R.string.scan_gallery), stringResource(R.string.scan_gallery_action), compact = compact) {
                     pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
-                Shutter(enabled = live && !busy, busy = busy, onClick = take)
-                SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview, onClick = onReceipts)
             }
+            val list = @Composable { compact: Boolean ->
+                SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview, compact = compact, onClick = onReceipts)
+            }
+            val shutter = @Composable { Shutter(enabled = live && !busy, busy = busy, onClick = take) }
             if (wide) {
+                // Landscape is short: the shutter stays big, the two side actions go icon-only
+                // beneath it (named for TalkBack), so nothing clips at large font sizes.
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     finder(Modifier.weight(1f).fillMaxSize())
-                    Column(Modifier.fillMaxSize().weight(0.35f), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) { controls() }
+                    Column(
+                        Modifier.fillMaxSize().weight(0.35f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        shutter()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            gallery(true)
+                            list(true)
+                        }
+                    }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -213,11 +229,22 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { controls() }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        gallery(false)
+                        shutter()
+                        list(false)
+                    }
                 }
             }
         }
     }
+}
+
+/** Polls only while the app is on screen: a phone in a pocket doesn't keep asking the server. */
+@Composable
+private fun WatchWhileStarted(vm: ReceiptsViewModel) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watch() } }
 }
 
 private fun cameraAllowed(context: Context) =
@@ -265,21 +292,22 @@ private fun Shutter(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SideAction(@DrawableRes icon: Int, label: String, description: String = label, badge: Int = 0, onClick: () -> Unit) {
+private fun SideAction(@DrawableRes icon: Int, label: String, description: String = label, badge: Int = 0, compact: Boolean = false, onClick: () -> Unit) {
     Column(
         Modifier
-            .widthIn(min = 72.dp)
-            .heightIn(min = 64.dp)
+            .widthIn(min = if (compact) 56.dp else 72.dp)
+            .heightIn(min = if (compact) 56.dp else 64.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+            .then(if (compact) Modifier.semantics { contentDescription = label } else Modifier)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) {
             Icon(painterResource(icon), contentDescription = null)
         }
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (!compact) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -330,7 +358,7 @@ private fun Notes(vm: ReceiptsViewModel, snackbar: SnackbarHostState) {
 @Composable
 fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.watch() }
+    WatchWhileStarted(vm)
     Scaffold(
         topBar = {
             TopAppBar(
