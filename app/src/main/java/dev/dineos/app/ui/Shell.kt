@@ -2,7 +2,6 @@ package dev.dineos.app.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,9 +52,10 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import dev.dineos.app.R
-import dev.dineos.app.ui.theme.LocalTokens
 import dev.dineos.app.ui.theme.settleIn
 import dev.dineos.app.ui.theme.settleOut
 import kotlinx.serialization.Serializable
@@ -66,6 +64,11 @@ import kotlinx.serialization.Serializable
 // with arguments (a receipt id) is a data class instead of a string template.
 @Serializable data object TodayRoute
 @Serializable data object ScanRoute
+// The Scan tab is a small graph: the camera, the receipts list, one receipt's review. The bar
+// keeps Scan selected on all three.
+@Serializable data object ScanGraph
+@Serializable data object ReceiptsRoute
+@Serializable data class ReviewRoute(val id: String)
 @Serializable data object CountRoute
 @Serializable data object OrdersRoute
 @Serializable data object MoreRoute
@@ -73,7 +76,7 @@ import kotlinx.serialization.Serializable
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     Today(TodayRoute, R.string.tab_today, R.drawable.lucide_list_checks),
-    Scan(ScanRoute, R.string.tab_scan, R.drawable.lucide_scan_line),
+    Scan(ScanGraph, R.string.tab_scan, R.drawable.lucide_scan_line),
     Count(CountRoute, R.string.tab_count, R.drawable.lucide_package),
     Orders(OrdersRoute, R.string.tab_orders, R.drawable.lucide_receipt_text),
     More(MoreRoute, R.string.tab_more, R.drawable.lucide_menu),
@@ -82,7 +85,7 @@ private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:D
 /** The signed-in app: a bottom bar over five tabs. Back from any tab returns to Today, and Back
  * on Today leaves the app, which the system previews with the predictive-back animation. */
 @Composable
-fun AppShell(today: TodayViewModel, orders: OrdersViewModel) {
+fun AppShell(today: TodayViewModel, orders: OrdersViewModel, receipts: ReceiptsViewModel, review: ReviewViewModel) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val enter = settleIn()
@@ -138,7 +141,18 @@ fun AppShell(today: TodayViewModel, orders: OrdersViewModel) {
             popExitTransition = { exit },
         ) {
             composable<TodayRoute> { TodayScreen(today) }
-            composable<ScanRoute> { ScanScreen() }
+            navigation<ScanGraph>(startDestination = ScanRoute) {
+                composable<ScanRoute> { ScanScreen(receipts, onReceipts = { nav.navigate(ReceiptsRoute) }) }
+                composable<ReceiptsRoute> { ReceiptsScreen(receipts, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(ReviewRoute(it)) }) }
+                composable<ReviewRoute> { entry ->
+                    ReviewScreen(
+                        review,
+                        entry.toRoute<ReviewRoute>().id,
+                        onBack = { nav.popBackStack() },
+                        onScanNext = { nav.popBackStack(ScanRoute, inclusive = false) },
+                    )
+                }
+            }
             composable<CountRoute> {
                 TabScreen(R.string.tab_count_title) {
                     EmptyState(R.drawable.lucide_package, R.string.count_empty_title, R.string.count_empty_body)
@@ -169,26 +183,6 @@ private fun EmptyState(@DrawableRes icon: Int, @StringRes title: Int, @StringRes
         Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
         Text(stringResource(title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
         Text(stringResource(body), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp))
-    }
-}
-
-/** The Scan tab is the camera, so scanning an invoice is one tap from anywhere. CameraX capture
- * replaces the placeholder viewfinder in the next slice. */
-@Composable
-private fun ScanScreen() {
-    val tokens = LocalTokens.current
-    TabScreen(R.string.scan_title) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .border(2.dp, tokens.lineStrong, RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                EmptyState(R.drawable.lucide_camera, R.string.scan_empty_title, R.string.scan_empty_body)
-            }
-        }
     }
 }
 

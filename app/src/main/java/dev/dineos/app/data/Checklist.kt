@@ -87,10 +87,11 @@ abstract class ChecklistDao {
     }
 }
 
-@Database(entities = [ItemRow::class, PendingCheck::class, OrderRow::class], version = 2, exportSchema = false)
+@Database(entities = [ItemRow::class, PendingCheck::class, OrderRow::class, PendingUpload::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun checklist(): ChecklistDao
     abstract fun orders(): OrderDao
+    abstract fun uploads(): UploadDao
 }
 
 private val random = SecureRandom()

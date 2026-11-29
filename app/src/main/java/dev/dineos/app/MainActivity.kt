@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -13,6 +14,8 @@ import dev.dineos.app.data.Session
 import dev.dineos.app.ui.LoginScreen
 import dev.dineos.app.ui.LoginViewModel
 import dev.dineos.app.ui.OrdersViewModel
+import dev.dineos.app.ui.ReceiptsViewModel
+import dev.dineos.app.ui.ReviewViewModel
 import dev.dineos.app.ui.AppShell
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
@@ -25,6 +28,8 @@ class MainActivity : ComponentActivity() {
     private val login: LoginViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
     private val orders: OrdersViewModel by viewModels()
+    private val receipts: ReceiptsViewModel by viewModels()
+    private val review: ReviewViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,8 +45,15 @@ class MainActivity : ComponentActivity() {
                 // sign-in form flash.
                 when {
                     !loaded -> Unit
-                    tokens == null -> LoginScreen(login)
-                    else -> AppShell(today, orders)
+                    tokens == null -> {
+                        // Receipts are held in memory, not the database sign-out wipes.
+                        LaunchedEffect(Unit) {
+                            receipts.clear()
+                            review.close()
+                        }
+                        LoginScreen(login)
+                    }
+                    else -> AppShell(today, orders, receipts, review)
                 }
             }
         }

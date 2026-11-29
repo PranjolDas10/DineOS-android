@@ -40,8 +40,113 @@
     <string name="tab_more">More</string>
 
     <string name="scan_title">Scan invoice</string>
-    <string name="scan_empty_title">The camera is coming to this tab</string>
-    <string name="scan_empty_body">Until it does, upload invoice photos under Receipts on the dashboard. They show up for review there.</string>
+    <!-- Scan -->
+    <string name="scan_shutter">Take photo of invoice</string>
+    <string name="scan_gallery">Gallery</string>
+    <string name="scan_gallery_action">Pick a photo from the gallery</string>
+    <string name="scan_receipts">Receipts</string>
+    <plurals name="scan_uploading">
+        <item quantity="one">Sending %d photo</item>
+        <item quantity="other">Sending %d photos</item>
+    </plurals>
+    <plurals name="scan_waiting_offline">
+        <item quantity="one">Offline, %d photo waiting</item>
+        <item quantity="other">Offline, %d photos waiting</item>
+    </plurals>
+    <string name="scan_hint">Lay the invoice flat, fill the frame, and keep the totals in view.</string>
+    <string name="scan_queued">Saved. It uploads in the background, and you can scan the next one.</string>
+    <string name="scan_unreadable">That file isn\'t a photo the app can read. Try another one.</string>
+    <string name="scan_capture_failed">The camera didn\'t take the photo. Try again.</string>
+    <string name="scan_camera_off_title">The camera is off for DineOS</string>
+    <string name="scan_camera_off_body">Allow it to scan invoices here, or pick a photo you already took.</string>
+    <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_no_camera">This phone has no camera DineOS can use. Pick invoice photos from the gallery instead.</string>
+
+    <!-- Receipts list -->
+    <string name="back">Back</string>
+    <string name="receipts_title">Receipts</string>
+    <string name="receipts_offline">Offline. The list needs a connection; photos you take still queue.</string>
+    <string name="receipts_empty">No receipts yet. Photos you scan show up here while they\'re read.</string>
+    <string name="receipt_unnamed">Receipt</string>
+    <string name="receipt_on_phone">On this phone</string>
+    <string name="receipt_status_waiting">Waiting for signal</string>
+    <string name="receipt_status_sending">Sending…</string>
+    <string name="receipt_status_reading">Reading…</string>
+    <string name="receipt_status_parsed">Ready to review</string>
+    <string name="receipt_status_failed">Couldn\'t read</string>
+    <string name="receipt_status_confirmed">Saved</string>
+    <string name="receipt_open">Open receipt</string>
+
+    <!-- Review -->
+    <string name="review_title">Check receipt</string>
+    <string name="review_loading">Loading the receipt…</string>
+    <string name="review_unavailable">Couldn\'t load this receipt. It needs a connection.</string>
+    <string name="review_retry">Try again</string>
+    <string name="review_photo">Receipt photo from %1$s</string>
+    <string name="review_photo_open">Open the photo</string>
+    <string name="review_photo_close">Close the photo</string>
+    <string name="review_supplier">Supplier</string>
+    <string name="review_date">Date</string>
+    <string name="review_date_none">No date</string>
+    <string name="review_total">Total ($)</string>
+    <string name="review_sum_ok">Lines add up to the total</string>
+    <string name="review_sum_off">Lines add up to %1$s. Look for a missed or misread line.</string>
+    <string name="review_check">Check these</string>
+    <plurals name="review_check_count">
+        <item quantity="one">%d, least sure first</item>
+        <item quantity="other">%d, least sure first</item>
+    </plurals>
+    <string name="review_fine">Look right</string>
+    <string name="review_accept_all">Accept %d</string>
+    <string name="review_flag">Review</string>
+    <string name="review_what_is_it">What is it?</string>
+    <string name="review_reads_as">Reads as %1$s, %2$s %3$s</string>
+    <string name="review_decided">%1$s, %2$s %3$s</string>
+    <string name="review_not_ingredient">Not an ingredient</string>
+    <string name="review_confidence">%d%%</string>
+    <string name="review_confidence_label">Read with %d%% confidence</string>
+    <plurals name="review_progress">
+        <item quantity="one">%1$d of %2$d line decided</item>
+        <item quantity="other">%1$d of %2$d lines decided</item>
+    </plurals>
+    <plurals name="review_decide_more">
+        <item quantity="one">Decide %d more line</item>
+        <item quantity="other">Decide %d more lines</item>
+    </plurals>
+    <plurals name="review_save">
+        <item quantity="one">Save receipt and %d price</item>
+        <item quantity="other">Save receipt and %d prices</item>
+    </plurals>
+    <string name="review_saving">Saving…</string>
+    <string name="review_bad_total">The total isn\'t an amount. Use a format like 61.50.</string>
+    <string name="review_offline">No connection. Your choices are kept; save again when you\'re back online.</string>
+    <string name="review_changed">This receipt changed since you opened it, so it was reloaded. Check it and save again.</string>
+    <string name="review_rejected">The server didn\'t save this receipt. Check the lines and try again.</string>
+    <string name="review_read_only">Saved. This is what was confirmed.</string>
+    <string name="review_saved_title">Receipt saved</string>
+    <plurals name="review_saved_body">
+        <item quantity="one">%d ingredient price updated, and stock with it.</item>
+        <item quantity="other">%d ingredient prices updated, and stock with them.</item>
+    </plurals>
+    <string name="review_scan_next">Scan the next one</string>
+    <string name="review_back_to_list">Back to receipts</string>
+
+    <!-- Line editor -->
+    <string name="line_title">Receipt line</string>
+    <string name="line_description">On the receipt</string>
+    <string name="line_quantity">Quantity</string>
+    <string name="line_unit">Unit</string>
+    <string name="line_total">Line total ($)</string>
+    <string name="line_what">What is it?</string>
+    <string name="line_choose">Choose an ingredient</string>
+    <string name="line_base_qty">How much %1$s, in %2$s</string>
+    <string name="line_base_help_rate">%1$s %2$s for %3$s</string>
+    <string name="line_base_help_case">A \"%1$s\" can\'t be converted on its own. Enter the total %2$s, e.g. 3 packs of 1.6 kg = 4800.</string>
+    <string name="line_need_choice">Choose what this line is, or mark it as not an ingredient.</string>
+    <string name="line_need_base">Enter how many %1$s of %2$s this line bought.</string>
+    <string name="line_need_fields">Fill in the description, a quantity above 0, a unit and the line total.</string>
+    <string name="line_save">Use these values</string>
+
     <string name="count_empty_title">Stock counts aren\'t on the phone yet</string>
     <string name="count_empty_body">Counting here will work offline, like the closing checklist, and sync when there is a connection.</string>
     <string name="cancel">Cancel</string>

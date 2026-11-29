@@ -14,6 +14,7 @@ import dev.dineos.app.R
 import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
+import dev.dineos.app.data.ReceiptsRepository
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.Tokens
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,6 +109,7 @@ class TodayViewModel @Inject constructor(
     private val auth: AuthApi,
     private val session: Session,
     private val db: AppDatabase,
+    private val receipts: ReceiptsRepository,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
 
@@ -119,8 +122,12 @@ class TodayViewModel @Inject constructor(
         }
     }
 
+    // Unsent invoice photos count as unsent work too: the sync chip and the sign-out warning
+    // cover them, so signing out can't silently drop a photo still waiting for signal.
+    private val unsent = combine(repository.pendingCount, receipts.pending.map { it.size }, Int::plus)
+
     val ui: StateFlow<TodayUi> =
-        combine(repository.items, repository.pendingCount, repository.offline, refreshing, minute) { rows, pending, offline, busy, now ->
+        combine(repository.items, unsent, repository.offline, refreshing, minute) { rows, pending, offline, busy, now ->
             TodayUi(groupRuns(rows, now), syncState(pending, offline), busy)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUi())
 
@@ -137,14 +144,16 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch { repository.check(row, !row.checked) }
     }
 
-    /** One last try to send unsent check-offs, then forget this phone's copy of the data. */
+    /** One last try to send unsent check-offs and photos, then forget this phone's copy of the data. */
     fun signOut() {
         viewModelScope.launch {
             repository.sync()
+            receipts.upload()
             val refresh = session.tokens.value?.refresh
             // Every cached table, not only the checklist: the next person to sign in on this
             // phone must not see this restaurant's orders.
             withContext(Dispatchers.IO) { db.clearAllTables() }
+            receipts.clear()
             session.set(null)
             // Best effort: revoking server-side needs a network; signing out here must not.
             if (refresh != null) runCatching { auth.logout(RefreshIn(refresh)) }
