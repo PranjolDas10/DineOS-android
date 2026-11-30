@@ -85,7 +85,7 @@ class OrdersUiTest {
 class OrdersRepositoryTest {
     private val api = mockk<OrdersApi>()
     private val dao = mockk<OrderDao>(relaxed = true)
-    private val repository = OrdersRepository(api, dao)
+    private val repository = OrdersRepository(api, dao, mockk(relaxed = true))
 
     private fun out(id: UUID, placedAt: String) = OrderOut(
         id = id, source = "uber_eats", externalId = "4821", channel = "ubereats", status = "completed",

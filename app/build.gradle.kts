@@ -105,6 +105,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
+    implementation(libs.okhttp.sse) // the live order feed (Server-Sent Events)
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
 

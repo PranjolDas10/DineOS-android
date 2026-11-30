@@ -233,6 +233,9 @@
         <item quantity="one">Not counting %d cancelled order</item>
         <item quantity="other">Not counting %d cancelled orders</item>
     </plurals>
+    <string name="orders_live">Live</string>
+    <string name="orders_connecting">Connecting</string>
+    <string name="orders_reconnecting">Reconnecting</string>
     <string name="orders_offline">Offline. Showing the orders saved on this phone.</string>
     <string name="orders_none">No orders on this day.</string>
     <string name="orders_none_offline">Offline, and this day isn\'t saved on the phone. The last day you opened is.</string>

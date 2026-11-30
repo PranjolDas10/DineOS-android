@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,15 +50,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.app.R
+import dev.dineos.app.data.LiveState
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.ui.theme.LocalTokens
 import java.math.BigDecimal
@@ -110,6 +115,12 @@ fun OrdersScreen(vm: OrdersViewModel) {
     val open by vm.open.collectAsStateWithLifecycle()
     var picking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refresh() }
+    // The connection lives exactly as long as the screen is on show: another tab or the home
+    // button closes it, coming back opens it (and pulls what was missed).
+    LifecycleStartEffect(Unit) {
+        vm.resume()
+        onStopOrDispose { vm.pause() }
+    }
 
     Scaffold(
         topBar = {
@@ -154,16 +165,20 @@ fun OrdersScreen(vm: OrdersViewModel) {
 private fun DayHeader(ui: OrdersUi, onPick: () -> Unit) {
     val tokens = LocalTokens.current
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.orders_pick_day), onClick = onPick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(dayName(ui.day, ui.today), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Icon(painterResource(R.drawable.lucide_calendar_days), contentDescription = null, tint = tokens.fgMuted, modifier = Modifier.size(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.orders_pick_day), onClick = onPick),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(dayName(ui.day, ui.today), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                Icon(painterResource(R.drawable.lucide_calendar_days), contentDescription = null, tint = tokens.fgMuted, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            ui.live?.let { LiveBadge(it) }
         }
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -183,6 +198,20 @@ private fun DayHeader(ui: OrdersUi, onPick: () -> Unit) {
         }
         if (ui.offline) Status(lucide(R.drawable.lucide_cloud_off), stringResource(R.string.orders_offline), tokens.warn)
     }
+}
+
+/** Whether new orders arrive by themselves: an icon and a word, never a color alone. Polite, so
+ * a screen reader says "Reconnecting" once without cutting off what it is reading. */
+@Composable
+private fun LiveBadge(state: LiveState) {
+    val tokens = LocalTokens.current
+    val (icon, text, color) = when (state) {
+        LiveState.Live -> Triple(R.drawable.lucide_radio, R.string.orders_live, tokens.fgMuted)
+        LiveState.Connecting -> Triple(R.drawable.lucide_loader_circle, R.string.orders_connecting, tokens.fgMuted)
+        LiveState.Reconnecting -> Triple(R.drawable.lucide_refresh_cw, R.string.orders_reconnecting, tokens.warn)
+        LiveState.Off -> return
+    }
+    Status(lucide(icon), stringResource(text), color, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 1)
 }
 
 @Composable
