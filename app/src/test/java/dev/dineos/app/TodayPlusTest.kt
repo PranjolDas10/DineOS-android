@@ -8,6 +8,8 @@ import dev.dineos.api.model.PageStaffOut
 import dev.dineos.api.model.ShiftList
 import dev.dineos.api.model.ShiftOut
 import dev.dineos.api.model.StaffOut
+import dev.dineos.app.data.SignOutGate
+import dev.dineos.app.data.PushRegistrar
 import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ReceiptsRepository
@@ -100,7 +102,7 @@ class ScheduleRepositoryTest {
 
     @Test
     fun `asks for the restaurant's day, not the phone's, and names every shift`() = runTest {
-        coEvery { auth.me() } returns Response.success(Me(restaurant = "Curry Original", timezone = NY, today = "2026-11-29", email = null))
+        coEvery { auth.me() } returns Response.success(Me(restaurant = "Curry Original", timezone = NY, currency = "USD", today = "2026-11-29", email = null, userId = UUID.randomUUID(), tenantId = UUID.randomUUID(), role = Me.Role.owner, memberships = emptyList()))
         val start = slot<String>()
         val end = slot<String>()
         coEvery { api.listShifts(capture(start), capture(end)) } returns Response.success(
@@ -171,7 +173,7 @@ class TodayViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = TodayViewModel(checklist, mockk<AuthApi>(), mockk<Session>(relaxed = true), mockk<AppDatabase>(relaxed = true), receipts, stock, schedule, File("photos"))
+    private fun vm() = TodayViewModel(checklist, mockk<AuthApi>(), mockk<Session>(relaxed = true), mockk<AppDatabase>(relaxed = true), receipts, stock, schedule, mockk<PushRegistrar>(relaxed = true), SignOutGate(), File("photos"))
 
     @Test
     fun `the screen gets the low stock card and today's shifts from the caches`() = runTest {

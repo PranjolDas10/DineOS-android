@@ -6,6 +6,7 @@ import dev.dineos.api.model.OrderDetail
 import dev.dineos.api.model.OrderItemOut
 import dev.dineos.api.model.OrderList
 import dev.dineos.api.model.OrderOut
+import dev.dineos.app.data.SignOutGate
 import dev.dineos.app.data.OrderDao
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.data.OrdersRepository
@@ -138,7 +139,7 @@ class OrdersViewModelTest {
     @Test
     fun `the feed follows the cache, and a failed load says offline`() = runTest {
         coEvery { repository.load(Today, Toronto) } returns false
-        val vm = OrdersViewModel(repository, clock)
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
         vm.ui.filter { !it.refreshing }.test {
             vm.refresh()
             val offline = awaitItem()
@@ -156,7 +157,7 @@ class OrdersViewModelTest {
 
     @Test
     fun `moving to another day loads that day, and never past today`() = runTest {
-        val vm = OrdersViewModel(repository, clock)
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
         vm.ui.test {
             vm.selectDay(Today.minusDays(1))
             assertEquals(Today.minusDays(1), expectMostRecentItem().day)
@@ -172,7 +173,7 @@ class OrdersViewModelTest {
         val slow = CompletableDeferred<Boolean>()
         coEvery { repository.load(Today.minusDays(1), Toronto) } coAnswers { slow.await() }
         coEvery { repository.load(Today.minusDays(2), Toronto) } returns true
-        val vm = OrdersViewModel(repository, clock)
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
         vm.ui.test {
             vm.selectDay(Today.minusDays(1))
             vm.selectDay(Today.minusDays(2))
@@ -190,7 +191,7 @@ class OrdersViewModelTest {
         val detail = mockk<OrderDetail> { every { this@mockk.items } returns items }
         val reply = CompletableDeferred<OrderDetail?>()
         coEvery { repository.detail("1") } coAnswers { reply.await() }
-        val vm = OrdersViewModel(repository, clock)
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
         val order = row("1", "ubereats", 3850)
 
         vm.open.test {
@@ -209,7 +210,7 @@ class OrdersViewModelTest {
         val slow = CompletableDeferred<OrderDetail?>()
         coEvery { repository.detail("1") } coAnswers { slow.await() }
         coEvery { repository.detail("2") } returns null
-        val vm = OrdersViewModel(repository, clock)
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
         val first = row("1", "ubereats", 3850)
         val second = row("2", "doordash", 2210)
 

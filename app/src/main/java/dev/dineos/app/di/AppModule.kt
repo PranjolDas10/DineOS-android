@@ -10,7 +10,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dev.dineos.api.AlertsApi
 import dev.dineos.api.AuthApi
+import dev.dineos.api.DevicesApi
 import dev.dineos.api.ChecklistsApi
 import dev.dineos.api.InventoryApi
 import dev.dineos.api.OrdersApi
@@ -31,6 +33,8 @@ import dev.dineos.app.data.BearerInterceptor
 import dev.dineos.app.data.ChecklistDao
 import dev.dineos.app.data.KeystoreVault
 import dev.dineos.app.data.OrderDao
+import dev.dineos.app.data.FirebasePushTokens
+import dev.dineos.app.data.PushTokens
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.TokenRefresher
 import kotlinx.serialization.KSerializer
@@ -115,6 +119,18 @@ object AppModule {
     @Provides
     @Singleton
     fun schedulingApi(retrofit: Retrofit): SchedulingApi = retrofit.create(SchedulingApi::class.java)
+
+    @Provides
+    @Singleton
+    fun devicesApi(retrofit: Retrofit): DevicesApi = retrofit.create(DevicesApi::class.java)
+
+    @Provides
+    @Singleton
+    fun alertsApi(retrofit: Retrofit): AlertsApi = retrofit.create(AlertsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun pushTokens(tokens: FirebasePushTokens): PushTokens = tokens
 
     @Provides
     @Singleton

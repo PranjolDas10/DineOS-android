@@ -40,10 +40,24 @@ Needs JDK 17 and the Android SDK (platform 37). The backend runs from the DineOS
 
 Demo account (after `python -m app.seed` in the backend): `demo@dineos.dev` / `demo-password-123`.
 
+## Push alerts (Firebase)
+
+The app builds and runs without any Firebase setup: with no `google-services.json` the Google Services Gradle plugin is not applied, Firebase never starts, and push is simply off. To turn it on:
+
+1. In the [Firebase console](https://console.firebase.google.com/) create a project (the free Spark plan covers Cloud Messaging) and add an Android app with package name `dev.dineos.app`.
+2. Download `google-services.json` and put it in `app/` (next to `app/build.gradle.kts`). It is gitignored; do not commit it.
+3. Rebuild. The same project's service-account key goes to the **backend** as `FCM_SERVICE_ACCOUNT_JSON` (see the DineOS repo), which is what actually sends.
+4. Sign in on a phone. The app registers its token with `POST /v1/devices` on sign-in and app start, and removes it with `DELETE /v1/devices/{token}` on sign-out.
+
+Notification channels are one per alert kind (`checklist_overdue`, `low_stock`, `price_change`), so each can be silenced on its own. On Android 13+ the Today tab offers to turn alerts on (once there is a checklist to be alerted about); the system permission dialog only appears after the owner says yes. A tapped notification opens its screen: `today`, `count` (Count on "Low & out"), or the alerts list for `price_alerts` and `alerts`.
+
+Test a notification without Firebase: with the app in the foreground, `adb shell cmd notification post -S bigtext -t "Low stock" low_stock "Paneer is low"` shows the channel; to check the deep link, start the activity with the extras the backend sends:
+`adb shell am start -n dev.dineos.app/.MainActivity --es target count --es alert_id test-1`.
+
 ## Contract with the backend
 
 `contract/openapi.json` and `design/tokens.json` are copies from the DineOS repo. `scripts/sync-contract.sh` refreshes them and reruns `design/build-tokens.mjs`, which writes `Tokens.kt` for Compose and `res/values*/colors.xml` for the launch window and the launcher icon. The Kotlin API client is generated from the spec on every build, so an API change that breaks the app breaks the build first.
 
 ## Not here yet
 
-Receipt scanning, stock counts, orders, photo proof on checklist items, push alerts, the conflict merge screen for record edits.
+Receipt scanning, stock counts, orders, photo proof on checklist items, the conflict merge screen for record edits.

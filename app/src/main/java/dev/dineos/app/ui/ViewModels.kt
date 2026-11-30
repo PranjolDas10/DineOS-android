@@ -14,10 +14,12 @@ import dev.dineos.app.R
 import dev.dineos.app.data.AppDatabase
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
+import dev.dineos.app.data.PushRegistrar
 import dev.dineos.app.data.ReceiptsRepository
 import dev.dineos.app.data.ScheduleRepository
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.ShiftRow
+import dev.dineos.app.data.SignOutGate
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -153,6 +156,8 @@ class TodayViewModel @Inject constructor(
     private val receipts: ReceiptsRepository,
     private val stock: StockRepository,
     private val schedule: ScheduleRepository,
+    private val push: PushRegistrar,
+    private val gate: SignOutGate,
     @param:Named("photos") private val photos: File,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
@@ -227,9 +232,14 @@ class TodayViewModel @Inject constructor(
         viewModelScope.launch {
             // A refresh still in flight would write this restaurant's shifts back after the wipe.
             refreshJob?.cancelAndJoin()
+            // The other tabs' refreshes too: Count and Orders would refill the wiped cache.
+            gate.stopRefreshes()
             repository.sync()
             stock.sync()
             receipts.upload()
+            // While the access token still works: after session.set(null) the server can't tell
+            // whose phone to forget, and this phone would keep getting the owner's alerts.
+            withTimeoutOrNull(5_000) { push.unregister() }
             val refresh = session.tokens.value?.refresh
             // Every cached table, not only the checklist: the next person to sign in on this
             // phone must not see this restaurant's orders.

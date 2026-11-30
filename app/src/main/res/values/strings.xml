@@ -250,4 +250,21 @@
     <string name="stay_signed_in">Stay signed in</string>
     <string name="sign_out_unsent_title">Some work hasn\'t been sent</string>
     <string name="sign_out_unsent_body">Check-offs, counts, waste and photos are saved on this phone only. Signing out now deletes them if the server still can\'t be reached.</string>
+
+    <string name="channel_checklist_overdue">Closing checklist overdue</string>
+    <string name="channel_low_stock">Low stock</string>
+    <string name="channel_price_change">Price changes</string>
+    <string name="channel_alerts">Other alerts</string>
+
+    <string name="notify_prompt_title">Get alerts on this phone</string>
+    <string name="notify_prompt_body">Know when the closing checklist is overdue or something runs out, even with the app closed.</string>
+    <string name="notify_prompt_yes">Turn on</string>
+    <string name="notify_prompt_no">Not now</string>
+
+    <string name="alerts_title">Alerts</string>
+    <string name="alerts_empty_title">No alerts</string>
+    <string name="alerts_empty_body">Overdue checklists, low stock and price changes show up here.</string>
+    <string name="alerts_failed">Couldn\'t load alerts. Pull down to try again.</string>
+    <string name="alerts_new">New</string>
+    <string name="more_alerts">Alerts</string>
 </resources>

@@ -7,6 +7,13 @@ plugins {
     alias(libs.plugins.openapi)
 }
 
+// Push needs a Firebase project's google-services.json (see README). Without the file the plugin is
+// not applied and the app builds and runs with push off; with it, the plugin turns the file into
+// the resources Firebase reads at start-up. The file is gitignored: it names the owner's project.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 // Where the API lives. The default is the emulator's name for the computer it runs on, so a
 // debug build talks to `docker compose up` with no setup. A real phone or a release build
 // passes -Pdineos.apiUrl=https://...
@@ -67,7 +74,7 @@ openApiGenerate {
     // Only the endpoints the app uses; the rest of the API is the web dashboard's.
     // No ApiClient or adapters: the app builds its own Retrofit. CollectionFormats is the one
     // support file the generated interfaces import.
-    globalProperties = mapOf("apis" to "Auth,Checklists,Orders,Receipts,Inventory,Scheduling", "models" to "", "supportingFiles" to "CollectionFormats.kt")
+    globalProperties = mapOf("apis" to "Auth,Checklists,Orders,Receipts,Inventory,Scheduling,Devices,Alerts", "models" to "", "supportingFiles" to "CollectionFormats.kt")
     generateApiTests = false
     generateModelTests = false
 }
@@ -111,6 +118,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.coil.svg)
+
+    // Push: Firebase Cloud Messaging only. The BoM pins the version.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
