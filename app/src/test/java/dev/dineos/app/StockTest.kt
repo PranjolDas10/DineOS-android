@@ -8,12 +8,15 @@ import dev.dineos.api.model.UploadUrlOut
 import dev.dineos.app.data.CountsBody
 import dev.dineos.app.data.PendingCount
 import dev.dineos.app.data.PendingWaste
+import dev.dineos.app.data.Session
 import dev.dineos.app.data.StockDao
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockRow
 import dev.dineos.app.data.StockStatus
 import dev.dineos.app.data.StockWriteApi
+import dev.dineos.app.data.TokenVault
+import dev.dineos.app.data.Tokens
 import dev.dineos.app.data.WastesBody
 import dev.dineos.app.data.withPending
 import dev.dineos.app.ui.CountSheet
@@ -37,6 +40,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -239,6 +243,10 @@ class StockSyncTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class CountViewModelTest {
     private val repository = mockk<StockRepository>(relaxed = true)
+    private val session = Session(object : TokenVault {
+        override suspend fun read(): Tokens? = null
+        override suspend fun write(tokens: Tokens?) = Unit
+    })
     private val items = MutableStateFlow(listOf(StockItem("paneer", "Paneer", "g", BigDecimal("1500"), BigDecimal("5000"), BigDecimal("1000"), StockStatus.Ok, null)))
 
     @Before
@@ -254,7 +262,7 @@ class CountViewModelTest {
 
     @Test
     fun `a count typed in kilos is queued in grams and the sheet closes at once`() = runTest {
-        val vm = CountViewModel(repository)
+        val vm = CountViewModel(repository, session)
         vm.ui.test {
             skipItems(1)
             vm.openCount("paneer")
@@ -267,14 +275,49 @@ class CountViewModelTest {
     }
 
     @Test
+    fun `an entry saved without its photo says so`() = runTest {
+        coEvery { repository.logWaste(any(), any(), any(), any(), match { it != null }) } throws IOException("disk full")
+        val vm = CountViewModel(repository, session)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.ui.collect { } } // the screen watching: the items only flow then
+        val photo = java.io.File.createTempFile("waste", ".jpg")
+        vm.photoDropped.test {
+            vm.openWaste("paneer")
+            vm.editWaste { it.copy(quantity = "0.5", reason = "spoiled", photo = photo) }
+            vm.saveWaste()
+            awaitItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify { repository.logWaste("paneer", any(), "spoiled", null, null) } // the entry went without it
+        assertFalse(photo.exists())
+    }
+
+    @Test
+    fun `a waste entry half typed is gone when the next person signs in`() = runTest {
+        val vm = CountViewModel(repository, session)
+        session.set(Tokens("a", "r"))
+        vm.ui.test {
+            skipItems(1)
+            vm.filter(StockFilter.Reorder)
+            vm.openWaste("paneer")
+            vm.editWaste { it.copy(quantity = "0.5", reason = "spoiled", note = "n") }
+            assertTrue(expectMostRecentItem().sheet is CountSheet.Waste)
+            session.set(null) // sign-out
+            val after = expectMostRecentItem()
+            assertNull(after.sheet)
+            assertEquals(StockFilter.All, after.filter)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `the chip says offline with what is waiting`() = runTest {
-        val vm = CountViewModel(repository)
+        val vm = CountViewModel(repository, session)
         assertEquals(SyncState.Offline(2), vm.ui.first { !it.items.isEmpty() }.sync)
     }
 
     @Test
     fun `waste that isn't ready is never queued`() = runTest {
-        val vm = CountViewModel(repository)
+        val vm = CountViewModel(repository, session)
         vm.ui.test {
             skipItems(1)
             vm.openWaste("paneer")
@@ -294,11 +337,18 @@ class PhotoFallbackTest {
     @Test
     fun `an entry whose photo can't be kept is saved without it`() = runTest {
         val tries = mutableListOf<java.io.File?>()
-        withPhotoOrWithout(java.io.File("x.jpg")) { p ->
+        val dropped = withPhotoOrWithout(java.io.File("x.jpg")) { p ->
             tries += p
             if (p != null) throw IOException("not an image")
         }
         assertEquals(listOf(java.io.File("x.jpg"), null), tries)
+        assertTrue(dropped) // so the screen can say the photo is missing
+    }
+
+    @Test
+    fun `a photo that was kept, or never taken, reports nothing dropped`() = runTest {
+        assertFalse(withPhotoOrWithout(java.io.File("x.jpg")) { })
+        assertFalse(withPhotoOrWithout(null) { })
     }
 }
 

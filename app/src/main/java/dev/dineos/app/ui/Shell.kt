@@ -96,6 +96,17 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
     val fontScale = LocalDensity.current.fontScale
     val labelSize = MaterialTheme.typography.labelMedium.fontSize * (minOf(fontScale, 1.5f) / fontScale)
 
+    // The bar's own tap, also used by cards that jump to a tab.
+    val openTab = { tab: Tab ->
+        nav.navigate(tab.route) {
+            // One copy of each tab, each keeping its scroll position, and
+            // Back always goes through Today instead of replaying taps.
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         bottomBar = {
             Column {
@@ -106,15 +117,7 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
                         val selected = entry?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
                         NavigationBarItem(
                             selected = selected,
-                            onClick = {
-                                nav.navigate(tab.route) {
-                                    // One copy of each tab, each keeping its scroll position, and
-                                    // Back always goes through Today instead of replaying taps.
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { openTab(tab) },
                             icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                             label = { Text(stringResource(tab.label), maxLines = 1, fontSize = labelSize) },
                             colors = NavigationBarItemDefaults.colors(
@@ -144,7 +147,14 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
             // Today and Count each own a camera screen for one photo; nested so the bar keeps the
             // tab selected while it's open.
             navigation<TodayGraph>(startDestination = TodayRoute) {
-                composable<TodayRoute> { TodayScreen(today, onProve = { nav.navigate(ProofPhotoRoute(it.runId, it.itemId)) }) }
+                composable<TodayRoute> {
+                    TodayScreen(
+                        today,
+                        onProve = { nav.navigate(ProofPhotoRoute(it.runId, it.itemId)) },
+                        // The Count tab, already on "Low & out".
+                        onLowStock = { count.filter(StockFilter.Reorder); openTab(Tab.Count) },
+                    )
+                }
                 composable<ProofPhotoRoute> { entry ->
                     val route = entry.toRoute<ProofPhotoRoute>()
                     CaptureScreen(R.string.capture_proof_title, onPhoto = { today.prove(route.runId, route.itemId, it); if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) nav.popBackStack() }, onBack = { nav.popBackStack() })

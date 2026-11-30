@@ -3,11 +3,15 @@ package dev.dineos.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.dineos.app.data.Session
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -93,15 +97,30 @@ data class CountUi(
 }
 
 @HiltViewModel
-class CountViewModel @Inject constructor(private val repository: StockRepository) : ViewModel() {
+class CountViewModel @Inject constructor(private val repository: StockRepository, session: Session) : ViewModel() {
     private data class Local(val filter: StockFilter = StockFilter.All, val refreshing: Boolean = true, val sheet: CountSheet? = null)
 
     private val local = MutableStateFlow(Local())
+    private val dropped = Channel<Unit>(Channel.BUFFERED)
+
+    /** One event each time an entry was saved without the photo that came with it. */
+    val photoDropped: Flow<Unit> = dropped.receiveAsFlow()
 
     val ui: StateFlow<CountUi> =
         combine(repository.items, repository.pendingCount, repository.offline, local) { items, pending, offline, l ->
             CountUi(items, l.filter, syncState(pending, offline), l.refreshing, l.sheet)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CountUi())
+
+    init {
+        // This ViewModel outlives the session: without the reset, a waste entry half typed by one
+        // person is still on the sheet when the next person signs in on this phone.
+        viewModelScope.launch { session.tokens.collect { if (it == null) reset() } }
+    }
+
+    private fun reset() {
+        (local.value.sheet as? CountSheet.Waste)?.draft?.photo?.delete()
+        local.value = Local()
+    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -159,7 +178,7 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
                 )
             }
             try {
-                withPhotoOrWithout(photo, log)
+                if (withPhotoOrWithout(photo, log)) dropped.trySend(Unit)
             } finally {
                 photo?.delete() // the repository kept its own copy, if it could
             }
@@ -170,15 +189,20 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
 }
 
 /** Runs [save] with the photo, and if the photo can't be kept (unreadable, disk full, too big
- * for memory) runs it again without: the entry the owner just made matters more than its photo. */
-suspend fun withPhotoOrWithout(photo: File?, save: suspend (File?) -> Unit) {
-    if (photo == null) return save(null)
+ * for memory) runs it again without: the entry the owner just made matters more than its photo.
+ * Returns true when that happened, so the screen can say the photo is missing. */
+suspend fun withPhotoOrWithout(photo: File?, save: suspend (File?) -> Unit): Boolean {
+    if (photo == null) {
+        save(null)
+        return false
+    }
     try {
         save(photo)
+        return false
     } catch (e: Exception) {
         if (e is CancellationException) throw e
-        save(null)
     } catch (_: OutOfMemoryError) {
-        save(null)
     }
+    save(null)
+    return true
 }

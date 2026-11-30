@@ -15,6 +15,19 @@
     <string name="today_empty_title">No checklist today</string>
     <string name="today_empty_body">Checklists set up on the dashboard for today show up here.</string>
     <string name="today_empty_offline">Can\'t reach the server, and nothing is saved on this phone yet. Pull down to try again.</string>
+    <string name="today_low_one">%1$s low</string>
+    <string name="today_out_one">%1$s out</string>
+    <string name="today_low_left">%1$s left · reorder</string>
+    <string name="today_reorder">Reorder</string>
+    <string name="today_low_open">See what to reorder</string>
+    <plurals name="today_low_more">
+        <item quantity="one">+%d more · reorder</item>
+        <item quantity="other">+%d more · reorder</item>
+    </plurals>
+    <string name="today_shifts_title">Shifts today</string>
+    <string name="today_shifts_empty">No shifts scheduled today.</string>
+    <string name="shift_range">%1$s – %2$s</string>
+    <string name="shift_unknown">Unassigned</string>
     <string name="run_progress">%1$d / %2$d</string>
     <string name="run_due">Due by %1$s</string>
     <string name="run_overdue">Was due at %1$s</string>
@@ -56,6 +69,7 @@
     <string name="scan_hint">Lay the invoice flat, fill the frame, and keep the totals in view.</string>
     <string name="scan_queued">Saved. It uploads in the background, and you can scan the next one.</string>
     <string name="scan_unreadable">That file isn\'t a photo the app can read. Try another one.</string>
+    <string name="photo_dropped">Saved without the photo. The phone couldn\'t keep it.</string>
     <string name="scan_capture_failed">The camera didn\'t take the photo. Try again.</string>
     <string name="scan_camera_off_title">The camera is off for DineOS</string>
     <string name="scan_camera_off_body">Allow it to scan invoices here, or pick a photo you already took.</string>

@@ -42,6 +42,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -49,6 +51,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
@@ -191,12 +195,21 @@ internal fun SyncChip(sync: SyncState) {
     )
 }
 
+/** Says so, once each time, when an entry was saved without the photo that came with it. */
+@Composable
+internal fun PhotoDroppedNote(events: Flow<Unit>, host: SnackbarHostState) {
+    val text = stringResource(R.string.photo_dropped)
+    LaunchedEffect(events) { events.collect { host.showSnackbar(text) } }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
+fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Refresh whenever the screen appears (also after signing in again), not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
+    val snackbar = remember { SnackbarHostState() }
+    PhotoDroppedNote(vm.photoDropped, snackbar)
 
     Scaffold(
         topBar = {
@@ -205,9 +218,14 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
                 actions = { SyncChip(ui.sync) },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                // First, not after the checklist as on the website cover: a real closing list is nine
+                // lines, which pushes anything below it off the first screen, and an alert nobody
+                // sees isn't one. Shifts are reference, so they follow the checklist.
+                lowStockCard(ui.lowStock, onLowStock)
                 if (ui.runs.isEmpty() && !ui.refreshing) {
                     item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -223,6 +241,7 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit) {
                     item(key = run.id) { RunHeader(run) }
                     items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { vm.toggle(row) }, onProve = { onProve(row) }) }
                 }
+                shiftsSection(ui.shifts, loaded = !ui.refreshing && ui.shiftsKnown)
             }
         }
     }
