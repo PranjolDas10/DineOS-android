@@ -56,6 +56,9 @@ import androidx.navigation.toRoute
 import dev.dineos.app.R
 import dev.dineos.app.data.Landing
 import dev.dineos.app.data.PushTarget
+import dev.dineos.app.data.manages
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.dineos.app.ui.theme.settleIn
 import dev.dineos.app.ui.theme.settleOut
 import kotlinx.serialization.Serializable
@@ -79,14 +82,22 @@ import kotlinx.serialization.Serializable
 @Serializable data object MoreGraph
 @Serializable data object MoreRoute
 @Serializable data object AlertsRoute
+@Serializable data object PriceAlertsRoute
+@Serializable data object ScheduleRoute
+@Serializable data object RecipesRoute
+@Serializable data class DishRoute(val id: String)
+@Serializable data object SuppliersRoute
+@Serializable data object WasteLogRoute
+@Serializable data object SyncRoute
+@Serializable data object SettingsRoute
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
-private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
-    Today(TodayGraph, R.string.tab_today, R.drawable.lucide_list_checks),
-    Scan(ScanGraph, R.string.tab_scan, R.drawable.lucide_scan_line),
-    Count(CountGraph, R.string.tab_count, R.drawable.lucide_package),
-    Orders(OrdersRoute, R.string.tab_orders, R.drawable.lucide_receipt_text),
-    More(MoreGraph, R.string.tab_more, R.drawable.lucide_menu),
+private enum class Tab(val kind: TabKind, val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
+    Today(TabKind.Today, TodayGraph, R.string.tab_today, R.drawable.lucide_list_checks),
+    Scan(TabKind.Scan, ScanGraph, R.string.tab_scan, R.drawable.lucide_scan_line),
+    Count(TabKind.Count, CountGraph, R.string.tab_count, R.drawable.lucide_package),
+    Orders(TabKind.Orders, OrdersRoute, R.string.tab_orders, R.drawable.lucide_receipt_text),
+    More(TabKind.More, MoreGraph, R.string.tab_more, R.drawable.lucide_menu),
 }
 
 /** The signed-in app: a bottom bar over five tabs. Back from any tab returns to Today, and Back
@@ -99,11 +110,17 @@ fun AppShell(
     receipts: ReceiptsViewModel,
     review: ReviewViewModel,
     alerts: AlertsViewModel,
+    more: MoreViewModel,
+    reference: ReferenceViewModel,
     // Where a tapped notification asked to go; [onTargetHandled] clears it once we have.
     pushTarget: PushTarget? = null,
     onTargetHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    val moreUi by more.ui.collectAsStateWithLifecycle()
+    val role = moreUi.role
+    // Staff have no Orders tab: the server refuses them, so the bar doesn't offer it.
+    val visible = tabsFor(role)
     val entry by nav.currentBackStackEntryAsState()
     val enter = settleIn()
     val exit = settleOut()
@@ -126,11 +143,16 @@ fun AppShell(
     // A notification tap: the target's tab, or the alerts list over More. Runs after the NavHost
     // below is composed, so a cold start from a notification has a graph to navigate in.
     LaunchedEffect(pushTarget) {
-        when (pushTarget?.landing) {
-            null -> return@LaunchedEffect
+        if (pushTarget == null) return@LaunchedEffect
+        // A cold start from a tap has no role yet (it is read from the saved account a moment
+        // after the first frame); an owner must not land on the staff version of the target.
+        val known = withTimeoutOrNull(3_000) { more.ui.first { it.account != null } }
+        when (pushTarget.landing) {
             Landing.Today -> openTab(Tab.Today)
             Landing.LowStock -> { count.filter(StockFilter.Reorder); openTab(Tab.Count) }
             Landing.Alerts -> { openTab(Tab.More); nav.navigate(AlertsRoute) { launchSingleTop = true } }
+            // Staff don't get price alerts, so the same tap opens the general list for them.
+            Landing.PriceAlerts -> { openTab(Tab.More); nav.navigate(if (known?.role.manages) PriceAlertsRoute else AlertsRoute) { launchSingleTop = true } }
         }
         onTargetHandled()
     }
@@ -141,7 +163,7 @@ fun AppShell(
                 // The bar is told apart from the page by an edge, like every panel in the app.
                 HorizontalDivider()
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    for (tab in Tab.entries) {
+                    for (tab in Tab.entries.filter { it.kind in visible }) {
                         val selected = entry?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
                         NavigationBarItem(
                             selected = selected,
@@ -208,70 +230,32 @@ fun AppShell(
             }
             composable<OrdersRoute> { OrdersScreen(orders) }
             navigation<MoreGraph>(startDestination = MoreRoute) {
-                composable<MoreRoute> { MoreScreen(today, onAlerts = { nav.navigate(AlertsRoute) }) }
+                composable<MoreRoute> {
+                    MoreScreen(more) { entry ->
+                        nav.navigate(
+                            when (entry) {
+                                MoreEntry.Schedule -> ScheduleRoute
+                                MoreEntry.Recipes -> RecipesRoute
+                                MoreEntry.Suppliers -> SuppliersRoute
+                                MoreEntry.Waste -> WasteLogRoute
+                                MoreEntry.PriceAlerts -> PriceAlertsRoute
+                                MoreEntry.Alerts -> AlertsRoute
+                                MoreEntry.Sync -> SyncRoute
+                                MoreEntry.Settings -> SettingsRoute
+                            },
+                        )
+                    }
+                }
                 composable<AlertsRoute> { AlertsScreen(alerts, onBack = { nav.popBackStack() }) }
+                composable<PriceAlertsRoute> { AlertsScreen(alerts, onBack = { nav.popBackStack() }, onlyKind = "price_change") }
+                composable<ScheduleRoute> { ScheduleScreen(reference, onBack = { nav.popBackStack() }) }
+                composable<RecipesRoute> { RecipesScreen(reference, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(DishRoute(it)) }) }
+                composable<DishRoute> { entry -> DishScreen(reference, entry.toRoute<DishRoute>().id, onBack = { nav.popBackStack() }) }
+                composable<SuppliersRoute> { SuppliersScreen(reference, onBack = { nav.popBackStack() }) }
+                composable<WasteLogRoute> { WasteScreen(reference, onBack = { nav.popBackStack() }) }
+                composable<SyncRoute> { SyncScreen(more, onBack = { nav.popBackStack() }) }
+                composable<SettingsRoute> { SettingsScreen(more, onBack = { nav.popBackStack() }, onSignOut = today::signOut) }
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TabScreen(@StringRes title: Int, content: @Composable () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(title)) }) }) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) { content() }
-    }
-}
-
-@Composable
-private fun MoreScreen(vm: TodayViewModel, onAlerts: () -> Unit) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    // Saved: a rotation must not silently close the dialog asking about unsent check-offs.
-    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
-    val (syncIcon, syncText, syncColor) = syncStatus(ui.sync)
-
-    TabScreen(R.string.tab_more) {
-        Column {
-            MoreRow(R.drawable.lucide_bell, stringResource(R.string.more_alerts), onClick = onAlerts)
-            MoreRow(R.drawable.lucide_refresh_cw, stringResource(R.string.more_sync)) {
-                Status(syncIcon, syncText, syncColor)
-            }
-            MoreRow(
-                R.drawable.lucide_log_out,
-                stringResource(R.string.menu_sign_out),
-                // Unsent check-offs die with the local data: ask before losing them.
-                onClick = { if (ui.sync == SyncState.Synced) vm.signOut() else confirmSignOut = true },
-            )
-        }
-    }
-
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = { Text(stringResource(R.string.sign_out_unsent_title)) },
-            text = { Text(stringResource(R.string.sign_out_unsent_body)) },
-            confirmButton = {
-                TextButton(onClick = { confirmSignOut = false; vm.signOut() }) { Text(stringResource(R.string.menu_sign_out)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.stay_signed_in)) } },
-        )
-    }
-}
-
-@Composable
-private fun MoreRow(@DrawableRes icon: Int, title: String, onClick: (() -> Unit)? = null, detail: @Composable () -> Unit = {}) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(PaddingValues(horizontal = 20.dp, vertical = 12.dp)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        detail()
-    }
-    HorizontalDivider()
 }

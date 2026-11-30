@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -119,8 +121,10 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
                     pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
             }
+            // Staff have no receipts list: an empty slot keeps the shutter centered.
             val list = @Composable { compact: Boolean ->
-                SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview, compact = compact, onClick = onReceipts)
+                if (ui.canReview) SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview, compact = compact, onClick = onReceipts)
+                else if (!compact) Spacer(Modifier.width(72.dp))
             }
             val shutter = @Composable { Shutter(camera, onClick = take) }
             if (wide) {
@@ -144,7 +148,7 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     finder(Modifier.weight(1f).fillMaxWidth())
                     Text(
-                        stringResource(R.string.scan_hint),
+                        stringResource(if (ui.canReview) R.string.scan_hint else R.string.scan_hint_staff),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -205,10 +209,11 @@ private fun Notes(vm: ReceiptsViewModel, snackbar: SnackbarHostState) {
     val note by vm.note.collectAsStateWithLifecycle()
     val queued = stringResource(R.string.scan_queued)
     val unreadable = stringResource(R.string.scan_unreadable)
+    val sent = stringResource(R.string.scan_sent)
     LaunchedEffect(note) {
         val n = note ?: return@LaunchedEffect
         vm.noteShown()
-        snackbar.showSnackbar(if (n == ScanNote.Queued) queued else unreadable)
+        snackbar.showSnackbar(when (n) { ScanNote.Queued -> queued; ScanNote.Unreadable -> unreadable; ScanNote.Sent -> sent })
     }
 }
 

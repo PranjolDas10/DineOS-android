@@ -11,7 +11,9 @@ import dev.dineos.api.AuthApi
 import dev.dineos.api.model.LoginIn
 import dev.dineos.api.model.RefreshIn
 import dev.dineos.app.R
-import dev.dineos.app.data.AppDatabase
+import dev.dineos.app.data.AccountRepository
+import dev.dineos.app.data.LocalData
+import dev.dineos.app.data.manages
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.data.PushRegistrar
@@ -24,7 +26,6 @@ import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
 import dev.dineos.app.data.Tokens
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -40,7 +41,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
@@ -49,7 +49,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import javax.inject.Inject
-import javax.inject.Named
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(private val auth: AuthApi, private val session: Session) : ViewModel() {
@@ -152,13 +151,13 @@ class TodayViewModel @Inject constructor(
     private val repository: ChecklistRepository,
     private val auth: AuthApi,
     private val session: Session,
-    private val db: AppDatabase,
+    private val local: LocalData,
+    private val accounts: AccountRepository,
     private val receipts: ReceiptsRepository,
     private val stock: StockRepository,
     private val schedule: ScheduleRepository,
     private val push: PushRegistrar,
     private val gate: SignOutGate,
-    @param:Named("photos") private val photos: File,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
     private val shiftsKnown = MutableStateFlow(false)
@@ -201,7 +200,11 @@ class TodayViewModel @Inject constructor(
                 coroutineScope {
                     launch { repository.sync() }
                     launch { stock.sync() }
-                    launch { if (schedule.load()) shiftsKnown.value = true }
+                    // Staff get 403 on shifts: don't ask. The role is fetched first when this is the first run.
+                    launch {
+                        val role = accounts.role() ?: run { accounts.refresh(); accounts.role() }
+                        if (role.manages && schedule.load()) shiftsKnown.value = true
+                    }
                 }
             } finally {
                 refreshing.value = false
@@ -243,9 +246,7 @@ class TodayViewModel @Inject constructor(
             val refresh = session.tokens.value?.refresh
             // Every cached table, not only the checklist: the next person to sign in on this
             // phone must not see this restaurant's orders.
-            withContext(Dispatchers.IO) { db.clearAllTables() }
-            receipts.clear()
-            withContext(Dispatchers.IO) { photos.deleteRecursively() }
+            local.wipe()
             session.set(null)
             // Best effort: revoking server-side needs a network; signing out here must not.
             if (refresh != null) runCatching { auth.logout(RefreshIn(refresh)) }

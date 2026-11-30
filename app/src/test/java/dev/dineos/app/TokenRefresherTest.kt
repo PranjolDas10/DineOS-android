@@ -132,4 +132,17 @@ class TokenRefresherTest {
         assertEquals(401, get("/v1/auth/login"))
         assertEquals(0, refreshes.get())
     }
+
+    @Test
+    fun `me is a signed-in call, carrying the token and refreshed like any other`() {
+        // It used to be skipped for living under /v1/auth/, so it was always answered 401.
+        assertEquals(200, get("/v1/auth/me"))
+        assertEquals(1, refreshes.get())
+    }
+
+    @Test
+    fun `switch is never retried, because retrying would replay a spent refresh token`() {
+        assertEquals(401, get("/v1/auth/switch"))
+        assertEquals(0, refreshes.get())
+    }
 }

@@ -10,7 +10,9 @@ import dev.dineos.api.model.ShiftOut
 import dev.dineos.api.model.StaffOut
 import dev.dineos.app.data.SignOutGate
 import dev.dineos.app.data.PushRegistrar
-import dev.dineos.app.data.AppDatabase
+import dev.dineos.app.data.AccountRepository
+import dev.dineos.app.data.LocalData
+import dev.dineos.app.data.Role
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ReceiptsRepository
 import dev.dineos.app.data.ScheduleRepository
@@ -173,7 +175,9 @@ class TodayViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = TodayViewModel(checklist, mockk<AuthApi>(), mockk<Session>(relaxed = true), mockk<AppDatabase>(relaxed = true), receipts, stock, schedule, mockk<PushRegistrar>(relaxed = true), SignOutGate(), File("photos"))
+    private val accounts = mockk<AccountRepository>().also { coEvery { it.role() } returns Role.Owner }
+
+    private fun vm() = TodayViewModel(checklist, mockk<AuthApi>(), mockk<Session>(relaxed = true), mockk<LocalData>(relaxed = true), accounts, receipts, stock, schedule, mockk<PushRegistrar>(relaxed = true), SignOutGate())
 
     @Test
     fun `the screen gets the low stock card and today's shifts from the caches`() = runTest {

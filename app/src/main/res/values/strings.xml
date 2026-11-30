@@ -67,6 +67,8 @@
         <item quantity="other">Offline, %d photos waiting</item>
     </plurals>
     <string name="scan_hint">Lay the invoice flat, fill the frame, and keep the totals in view.</string>
+    <string name="scan_hint_staff">Lay the invoice flat and fill the frame. Your manager reviews it.</string>
+    <string name="scan_sent">Sent for review.</string>
     <string name="scan_queued">Saved. It uploads in the background, and you can scan the next one.</string>
     <string name="scan_unreadable">That file isn\'t a photo the app can read. Try another one.</string>
     <string name="photo_dropped">Saved without the photo. The phone couldn\'t keep it.</string>
@@ -244,7 +246,87 @@
     <string name="orders_tax">Tax</string>
     <string name="orders_tip">Tip</string>
     <string name="orders_total">Total</string>
-    <string name="more_sync">Sync</string>
+
+    <!-- More -->
+    <string name="more_schedule">Schedule</string>
+    <string name="more_recipes">Recipes &amp; costs</string>
+    <string name="more_suppliers">Suppliers</string>
+    <string name="more_waste">Waste log</string>
+    <string name="more_price_alerts">Price alerts</string>
+    <string name="more_sync">Sync status</string>
+    <string name="more_settings">Settings</string>
+    <string name="more_role_owner">Owner</string>
+    <string name="more_role_manager">Manager</string>
+    <string name="more_role_staff">Staff</string>
+    <string name="more_switch">Switch restaurant</string>
+    <string name="more_switch_current">Current</string>
+    <string name="more_switching">Switching restaurant…</string>
+    <plurals name="switch_unsent">
+        <item quantity="one">%1$d change hasn\'t reached the server. Connect and sync, then switch.</item>
+        <item quantity="other">%1$d changes haven\'t reached the server. Connect and sync, then switch.</item>
+    </plurals>
+    <string name="switch_offline">Can\'t reach the server, so you stayed in this restaurant.</string>
+    <string name="switch_refused">Couldn\'t switch. Try again, or sign in again.</string>
+    <string name="more_account_unknown">Restaurant</string>
+    <string name="loading">Loading…</string>
+    <string name="load_failed">Couldn\'t load this. Check your connection.</string>
+    <string name="retry">Try again</string>
+
+    <string name="schedule_title">Schedule</string>
+    <string name="schedule_week">%1$s – %2$s</string>
+    <string name="schedule_prev">Previous week</string>
+    <string name="schedule_next">Next week</string>
+    <string name="schedule_none">No shifts</string>
+    <string name="schedule_today">Today</string>
+    <string name="schedule_zone">Times in %s</string>
+
+    <string name="recipes_title">Recipes &amp; costs</string>
+    <string name="recipes_empty">No dishes yet. Add them on the dashboard.</string>
+    <string name="dish_price">Price</string>
+    <string name="dish_cost">Cost</string>
+    <string name="dish_margin">Margin</string>
+    <string name="dish_food_cost">Food cost</string>
+    <string name="dish_no_cost">Not costed yet</string>
+    <string name="dish_no_cost_body">Some ingredients have no price. Confirm an invoice that includes them.</string>
+    <string name="dish_no_recipe">No recipe attached to this dish.</string>
+    <string name="dish_ingredients">Where the cost goes</string>
+    <string name="dish_via">in %s</string>
+    <string name="dish_no_price">No price</string>
+    <string name="dish_share">%s of the cost</string>
+
+    <string name="suppliers_title">Suppliers</string>
+    <string name="suppliers_empty">No suppliers yet.</string>
+    <string name="suppliers_no_phone">No phone number</string>
+    <string name="suppliers_call">Call %s</string>
+
+    <string name="waste_log_title">Waste log</string>
+    <string name="waste_empty_title">No waste logged</string>
+    <string name="waste_empty_body">Log it from the Count tab and it shows up here with its cost.</string>
+    <string name="waste_cost_unknown">Cost not known yet</string>
+
+    <string name="price_alerts_title">Price alerts</string>
+    <string name="price_alerts_empty_title">No price changes</string>
+    <string name="price_alerts_empty_body">When an invoice changes what an ingredient costs, it shows up here.</string>
+
+    <string name="sync_title">Sync status</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_syncing">Syncing…</string>
+    <string name="sync_last">Last sync</string>
+    <string name="sync_never">No full sync recorded yet</string>
+    <string name="sync_queues">Waiting to send</string>
+    <string name="sync_queue_checks">Check-offs</string>
+    <string name="sync_queue_check_photos">Checklist photos</string>
+    <string name="sync_queue_counts">Stock counts</string>
+    <string name="sync_queue_waste">Waste entries</string>
+    <string name="sync_queue_invoices">Invoice photos</string>
+    <string name="sync_nothing_waiting">Nothing waiting. Everything on this phone is on the server.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_account">Account</string>
 
     <string name="menu_sign_out">Sign out</string>
     <string name="stay_signed_in">Stay signed in</string>

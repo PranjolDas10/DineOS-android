@@ -10,7 +10,9 @@ import dev.dineos.api.model.ReceiptOut
 import dev.dineos.app.data.ConfirmBody
 import dev.dineos.app.data.ConfirmLineBody
 import dev.dineos.app.data.ConfirmResult
+import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.ReceiptsRepository
+import dev.dineos.app.data.manages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -210,6 +212,8 @@ class ReviewViewModel @Inject constructor(private val repository: ReceiptsReposi
 
 data class ReceiptsUi(
     val uploading: Int = 0, // photos on this phone not yet registered as receipts
+    // Staff send photos but don't review them: no list, no review screen (the server refuses both).
+    val canReview: Boolean = true,
     val receipts: List<ReceiptOut>? = null, // null until the first load
     val offline: Boolean = false,
     val refreshing: Boolean = true,
@@ -219,10 +223,10 @@ data class ReceiptsUi(
     val busy get() = uploading > 0 || receipts.orEmpty().any { it.status == "uploaded" }
 }
 
-enum class ScanNote { Queued, Unreadable }
+enum class ScanNote { Queued, Unreadable, Sent }
 
 @HiltViewModel
-class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepository) : ViewModel() {
+class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepository, private val accounts: AccountRepository) : ViewModel() {
     private val receipts = MutableStateFlow<List<ReceiptOut>?>(null)
     private val offline = MutableStateFlow(false)
     private val refreshing = MutableStateFlow(true)
@@ -232,10 +236,17 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
     val note: StateFlow<ScanNote?> = _note
 
     val ui: StateFlow<ReceiptsUi> =
-        combine(repository.pending, receipts, offline, refreshing) { pending, list, off, busy -> ReceiptsUi(pending.size, list, off, busy) }
+        combine(repository.pending, receipts, offline, refreshing, accounts.account) { pending, list, off, busy, account ->
+            ReceiptsUi(pending.size, account?.roleKind.manages, list, off, busy)
+        }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReceiptsUi())
 
     suspend fun load() {
+        // Staff have no receipts list to load: the server answers 403, which would read as offline.
+        if (!accounts.role().manages) {
+            refreshing.value = false
+            return
+        }
         refreshing.value = true
         val list = repository.recent()
         if (list != null) receipts.value = list
@@ -251,10 +262,14 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
      * uploading or being read, so "Reading…" turns into "Ready to review" without a pull,
      * and slowly otherwise. Also nudges the upload queue, in case WorkManager is backing off. */
     suspend fun watch() {
+        var queued = repository.queued()
         while (true) {
             load()
-            val now = ReceiptsUi(repository.queued(), receipts.value)
+            val now = ReceiptsUi(repository.queued(), receipts = receipts.value)
             if (now.uploading > 0) repository.requestUpload()
+            // Staff see no "Ready to review" later, so the end of the upload is the last they hear.
+            if (queued > 0 && now.uploading == 0 && !accounts.role().manages) _note.value = ScanNote.Sent
+            queued = now.uploading
             delay(if (now.busy) 3_000 else 30_000)
         }
     }

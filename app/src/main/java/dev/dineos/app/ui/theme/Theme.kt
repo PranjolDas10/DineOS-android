@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import dev.dineos.app.data.ThemeMode
 
 /** The design tokens Material has no slot for (ok, warn and their backgrounds). */
 val LocalTokens = staticCompositionLocalOf { LightTokens }
@@ -81,8 +82,12 @@ private val Dark = scheme(DarkTokens)
 // Dynamic color is off on purpose: the app looks like the dashboard, not like the phone's
 // wallpaper.
 @Composable
-fun DineTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun DineTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
+    val dark = when (mode) {
+        ThemeMode.System -> isSystemInDarkTheme()
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
     CompositionLocalProvider(LocalTokens provides if (dark) DarkTokens else LightTokens) {
         MaterialTheme(colorScheme = if (dark) Dark else Light, typography = DineTypography, content = content)
     }

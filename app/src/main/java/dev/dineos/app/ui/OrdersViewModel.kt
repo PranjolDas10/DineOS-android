@@ -93,6 +93,14 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
 
     override fun onCleared() = unhook()
 
+    /** Sign-out or a restaurant switch: the open order and the channel belong to the old restaurant. */
+    fun reset() {
+        loading?.cancel()
+        _open.value = null
+        channel.value = null
+        day.value = LocalDate.now(clock)
+    }
+
     /** A newer load cancels the one in flight: tapping back three days must not let a slow
      * reply for an earlier day land last and replace the cache (and the offline flag). */
     fun refresh() {
