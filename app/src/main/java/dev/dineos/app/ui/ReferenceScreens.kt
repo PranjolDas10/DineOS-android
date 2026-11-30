@@ -54,7 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import dev.dineos.api.model.DishCost
 import dev.dineos.api.model.MenuItemOut
-import dev.dineos.api.model.SupplierOut
+import dev.dineos.app.data.SupplierItem
 import dev.dineos.api.model.WasteOut
 import dev.dineos.app.R
 import dev.dineos.app.data.WeekShift
@@ -290,26 +290,30 @@ private fun ShareBar(fraction: Float) {
 // ---- Suppliers ----
 
 @Composable
-fun SuppliersScreen(vm: ReferenceViewModel, pending: Map<String, Fields>, onBack: () -> Unit, onEdit: ((String) -> Unit)?) {
-    val state by vm.suppliers.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.suppliers.load() }
+fun SuppliersScreen(vm: EditViewModel, onBack: () -> Unit, onEdit: ((String) -> Unit)?) {
+    // Room's copy, so the list opens with no signal and an offline edit shows at once, marked
+    // until the server has it; the refresh on opening only brings it up to date.
+    val suppliers by vm.suppliers.collectAsStateWithLifecycle()
+    val offline by vm.suppliersOffline.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshSuppliers() }
+    val list = suppliers.orEmpty()
     SubScreen(stringResource(R.string.suppliers_title), onBack) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item { LoadBody(state, vm.suppliers::load) { list: List<SupplierOut> -> if (list.isEmpty()) Empty(R.string.suppliers_empty) } }
-            // An edit made here shows at once, marked, until the server has it.
-            val list = (state as? Load.Ready)?.value.orEmpty().map { s ->
-                val mine = pending[s.id.toString()] ?: return@map s to false
-                s.copy(name = mine["name"] ?: s.name, phone = if ("phone" in mine) mine["phone"] else s.phone) to true
-            }.sortedBy { it.first.name.lowercase() }
-            items(list, key = { it.first.id.toString() }) { (supplier, edited) -> SupplierRow(supplier, edited, onEdit?.let { { it(supplier.id.toString()) } }) }
+            if (offline == true) {
+                item { Status(ImageVector.vectorResource(R.drawable.lucide_cloud_off), stringResource(if (list.isEmpty()) R.string.suppliers_offline_empty else R.string.suppliers_offline), LocalTokens.current.warn, Modifier.padding(20.dp)) }
+            } else if (offline == false && list.isEmpty()) {
+                item { Empty(R.string.suppliers_empty) }
+            }
+            items(list, key = { it.id }) { SupplierRow(it, onEdit?.let { edit -> { edit(it.id) } }) }
         }
     }
 }
 
 @Composable
-private fun SupplierRow(supplier: SupplierOut, edited: Boolean, onEdit: (() -> Unit)?) {
+private fun SupplierRow(supplier: SupplierItem, onEdit: (() -> Unit)?) {
     val context = LocalContext.current
     val phone = supplier.phone?.takeIf { it.isNotBlank() }
+    val edited = supplier.edited
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(supplier.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)

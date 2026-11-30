@@ -5,13 +5,13 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.api.model.DishCost
 import dev.dineos.api.model.MenuItemOut
-import dev.dineos.api.model.SupplierOut
 import dev.dineos.api.model.WasteOut
 import dev.dineos.app.data.Account
 import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.AppPrefs
 import dev.dineos.app.data.MoreRepository
 import dev.dineos.app.data.Queues
+import dev.dineos.app.data.RefusedOp
 import dev.dineos.app.data.RestaurantSwitcher
 import dev.dineos.app.data.Role
 import dev.dineos.app.data.ScheduleRepository
@@ -115,7 +115,6 @@ class ReferenceViewModel @Inject constructor(
     gate: SignOutGate,
 ) : ViewModel() {
     val menu = Loader<List<MenuItemOut>>(viewModelScope) { repository.menuItems() }
-    val suppliers = Loader<List<SupplierOut>>(viewModelScope) { repository.suppliers() }
     val waste = Loader<List<WasteOut>>(viewModelScope) { repository.waste() }
 
     private val _dish = MutableStateFlow<Pair<String, Load<DishCost>>?>(null)
@@ -128,7 +127,7 @@ class ReferenceViewModel @Inject constructor(
     private var zone: ZoneId = clock.zone
 
     private val unhook = gate.beforeWipe {
-        menu.stop(); suppliers.stop(); waste.stop(); dishJob?.cancelAndJoin(); weekJob?.cancelAndJoin()
+        menu.stop(); waste.stop(); dishJob?.cancelAndJoin(); weekJob?.cancelAndJoin()
     }
 
     override fun onCleared() = unhook()
@@ -179,7 +178,7 @@ class ReferenceViewModel @Inject constructor(
 
     /** A restaurant switch or sign-out: nothing of the old restaurant stays in memory. */
     fun reset() {
-        menu.reset(); suppliers.reset(); waste.reset()
+        menu.reset(); waste.reset()
         dishJob?.cancel(); _dish.value = null
         weekJob?.cancel(); monday.value = null; week.value = Load.Loading
     }
@@ -192,6 +191,7 @@ enum class SwitchNote { Offline, Refused }
 data class MoreUi(
     val account: Account? = null,
     val queues: Queues = Queues(),
+    val refused: List<RefusedOp> = emptyList(),
     val offline: Boolean = false,
     val lastSync: Instant? = null,
     val theme: ThemeMode = ThemeMode.System,
@@ -218,7 +218,7 @@ class MoreViewModel @Inject constructor(
 
     private val base = combine(accounts.account, monitor.queues, monitor.offline, monitor.lastSync, prefs.theme) { account, q, off, last, theme ->
         MoreUi(account = account, queues = q, offline = off, lastSync = last, theme = theme)
-    }
+    }.combine(monitor.refused) { ui, refused -> ui.copy(refused = refused) }
 
     // Eagerly: the shell reads the role to decide its tabs from the first frame.
     val ui: StateFlow<MoreUi> = combine(base, local) { b, l ->
@@ -262,6 +262,11 @@ class MoreViewModel @Inject constructor(
                 SwitchResult.Refused -> Local(note = SwitchNote.Refused)
             }
         }
+    }
+
+    /** The person has read why the server refused it: forget it. */
+    fun discardRefused(id: String) {
+        viewModelScope.launch { monitor.discardRefused(id) }
     }
 
     fun noteShown() {

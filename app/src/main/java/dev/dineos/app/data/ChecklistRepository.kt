@@ -28,6 +28,7 @@ class ChecklistRepository @Inject constructor(
     private val api: ChecklistsApi,
     private val dao: ChecklistDao,
     private val scheduler: SyncScheduler,
+    private val refused: RefusedOps,
     private val http: OkHttpClient, // no auth: the presigned URL is the credential
     @param:Named("photos") private val photos: File,
 ) {
@@ -68,14 +69,16 @@ class ChecklistRepository @Inject constructor(
         try {
             // Push first, so the list pulled afterwards already includes these ops.
             for ((runId, ops) in dao.pending().groupBy { it.runId }) {
-                // 404 or 422: the run or an item is gone on the server. No retry can fix that, so
-                // those ops are dropped instead of blocking everything queued behind them, and so
-                // are their photos, which would otherwise wait forever for a check that will
-                // never exist. A refused batch is resent op by op: one bad op drops alone.
-                val pushed = pushOps(ops, setOf(404, 422)) { batch ->
+                // 404, 422 and the rest of [Refusals]: the run or an item is gone on the server, or
+                // it won't take the op. No retry can fix that, so those ops leave the queue instead
+                // of blocking everything behind them, and so do their photos, which would otherwise
+                // wait forever for a check that will never exist. A refused batch is resent op by
+                // op: one bad op is set aside alone. They are kept, with the reason, in [refused].
+                val pushed = pushOps(ops, Refusals) { batch ->
                     api.recordChecks(UUID.fromString(runId), ChecksIn(batch.map { CheckIn(id = UUID.fromString(it.id), itemId = UUID.fromString(it.itemId), checkedAt = it.checkedAt, checked = it.checked) }))
                 }
-                forgetPhotos(pushed.dropped.map { it.id })
+                refused.record(RefusedKind.Check, pushed.refused, { it.id }, { dao.itemName(it.runId, it.itemId).orEmpty() })
+                forgetPhotos(pushed.refused.map { it.op.id })
                 dao.delete(pushed.settled.map { it.id })
             }
             // After the checks, because the server only takes a photo for a check it has.
@@ -119,8 +122,12 @@ class ChecklistRepository @Inject constructor(
                 // The check hasn't reached the server yet: try again on the next run.
                 reply.code() == 404 -> waiting = true
                 // The server won't take it (the item left the checklist): no retry can fix that,
-                // so it is dropped like a check the server refuses.
-                reply.code() == 422 -> forgetPhotos(listOf(p.checkId))
+                // so it is set aside like a check the server refuses.
+                reply.code() in Refusals -> {
+                    val refusal = Refusal(p, reply.code(), problemDetail(reply.errorBody()?.string()))
+                    refused.record(RefusedKind.CheckPhoto, listOf(refusal), { it.checkId }, { dao.itemName(it.runId, it.itemId).orEmpty() })
+                    forgetPhotos(listOf(p.checkId))
+                }
                 else -> throw IOException("HTTP ${reply.code()}")
             }
         }

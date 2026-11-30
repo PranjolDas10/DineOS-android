@@ -175,6 +175,13 @@ class Conflicts(val count: Int, val open: () -> Unit)
 
 val LocalConflicts = compositionLocalOf { Conflicts(0) {} }
 
+/** Ops the server refused for good, and how to get to the list where they are read and
+ * discarded (the Sync status screen). Like [Conflicts], it is said first by every chip: a retry
+ * can't settle it, only a person can. */
+class Refused(val count: Int, val open: () -> Unit)
+
+val LocalRefused = compositionLocalOf { Refused(0) {} }
+
 /** The icon, words and color for a sync state; the Today chip and the More screen's sync row
  * say the same thing. A conflict wins over everything: it's the one state a retry can't fix. */
 @Composable
@@ -182,6 +189,8 @@ internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
     val tokens = LocalTokens.current
     val conflicts = LocalConflicts.current.count
     if (conflicts > 0) return Triple(ImageVector.vectorResource(R.drawable.lucide_git_merge), pluralStringResource(R.plurals.sync_conflicts, conflicts, conflicts), tokens.warn)
+    val refused = LocalRefused.current.count
+    if (refused > 0) return Triple(ImageVector.vectorResource(R.drawable.lucide_ban), pluralStringResource(R.plurals.sync_refused, refused, refused), tokens.warn)
     return when (sync) {
         SyncState.Synced -> Triple(Icons.Rounded.Check, stringResource(R.string.sync_synced), tokens.fgMuted)
         is SyncState.Pending -> Triple(Icons.Rounded.Refresh, pluralStringResource(R.plurals.sync_pending, sync.count, sync.count), tokens.fgMuted)
@@ -197,7 +206,14 @@ internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
 internal fun SyncChip(sync: SyncState) {
     val (icon, text, color) = syncStatus(sync)
     val conflicts = LocalConflicts.current
-    val resolve = stringResource(R.string.conflicts_resolve)
+    val refused = LocalRefused.current
+    // Conflicts first, as in [syncStatus]: the chip is a button to whichever screen settles what it says.
+    val action = when {
+        conflicts.count > 0 -> conflicts.open
+        refused.count > 0 -> refused.open
+        else -> null
+    }
+    val label = stringResource(if (conflicts.count > 0) R.string.conflicts_resolve else R.string.refused_review)
     Status(
         icon,
         text,
@@ -209,11 +225,11 @@ internal fun SyncChip(sync: SyncState) {
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(end = 12.dp)
             .widthIn(max = 240.dp)
-            // A conflict chip opens the merge screen; the others only report.
-            .then(if (conflicts.count > 0) Modifier.minimumInteractiveComponentSize() else Modifier)
+            // A conflict or refused chip opens the screen that settles it; the others only report.
+            .then(if (action != null) Modifier.minimumInteractiveComponentSize() else Modifier)
             .clip(CircleShape)
-            .then(if (conflicts.count > 0) Modifier.clickable(onClickLabel = resolve, role = Role.Button, onClick = conflicts.open) else Modifier)
-            .background(if (conflicts.count > 0) LocalTokens.current.warnBg else MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (action != null) Modifier.clickable(onClickLabel = label, role = Role.Button, onClick = action) else Modifier)
+            .background(if (action != null) LocalTokens.current.warnBg else MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         maxLines = 1,
     )

@@ -10,6 +10,7 @@ import dev.dineos.app.data.FieldType
 import dev.dineos.app.data.Fields
 import dev.dineos.app.data.RecordKind
 import dev.dineos.app.data.Session
+import dev.dineos.app.data.SupplierItem
 import dev.dineos.app.data.baseFields
 import dev.dineos.app.data.merge3
 import dev.dineos.app.data.mineFields
@@ -103,10 +104,21 @@ class EditViewModel @Inject constructor(private val edits: EditRepository, sessi
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** Supplier edits not yet on the server, by supplier id, for the list to show them. */
-    val pendingSuppliers: StateFlow<Map<String, Fields>> = edits.edits
-        .map { all -> all.filter { it.kind == RecordKind.Supplier.name }.associate { it.recordId to it.mineFields } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    /** The suppliers the phone has, with its unsent edits on top: the list reads offline. */
+    val suppliers: StateFlow<List<SupplierItem>?> = edits.suppliers
+        .map<List<SupplierItem>, List<SupplierItem>?> { it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _suppliersOffline = MutableStateFlow<Boolean?>(null)
+
+    /** Null until the first refresh has answered (an empty list before that isn't "no suppliers");
+     * then true after a refresh that couldn't reach the server, until one does. */
+    val suppliersOffline: StateFlow<Boolean?> = _suppliersOffline
+
+    /** The Suppliers screen opening: bring the list up to date; the phone's copy shows meanwhile. */
+    fun refreshSuppliers() {
+        viewModelScope.launch { _suppliersOffline.value = !edits.refreshSuppliers() }
+    }
 
     /** False once a record couldn't be read: the phone has no copy and no connection. */
     private val _reachable = MutableStateFlow(true)

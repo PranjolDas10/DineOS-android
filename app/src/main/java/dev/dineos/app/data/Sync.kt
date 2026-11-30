@@ -38,18 +38,29 @@ class SyncScheduler @Inject constructor(private val work: WorkManager) {
     }
 }
 
-/** What a push settled: [accepted] are stored on the server, [dropped] were refused for good. */
-class Pushed<T>(val accepted: List<T>, val dropped: List<T>) {
-    val settled get() = accepted + dropped
+/** The statuses that mean the server will never take this op, whatever the phone does: 403 (the
+ * role no longer allows it), 404 (what it touches is gone), 409 and 422 (it can't be stored).
+ * Anything else, a 5xx or a timeout, is trouble to retry, not a verdict. */
+val Refusals = setOf(403, 404, 409, 422)
+
+/** An op the server refused for good, with the status and the reason it gave, when it gave one. */
+class Refusal<T>(val op: T, val code: Int, val detail: String?)
+
+/** What a push settled: [accepted] are stored on the server, [refused] were turned down for good. */
+class Pushed<T>(val accepted: List<T>, val refused: List<Refusal<T>>) {
+    val settled get() = accepted + refused.map { it.op }
 }
+
+private fun Response<*>.refusal() = problemDetail(errorBody()?.string())
 
 /** Sends [ops] in batches of 500 (the API's limit). When a batch is refused with one of
  * [refusals] (a 422: one op in it can't be stored, say its ingredient was deleted), the batch is
- * sent one op at a time, so only the op the server refuses is dropped, not everything queued with
- * it. Any other failure throws [IOException] and nothing after it is sent: the ops stay queued. */
+ * sent one op at a time, so only the op the server refuses is set aside, not everything queued
+ * with it. Any other failure throws [IOException] and nothing after it is sent: the ops stay
+ * queued. A refused op is returned with its reason, for the caller to keep in front of a person. */
 suspend fun <T> pushOps(ops: List<T>, refusals: Set<Int>, send: suspend (List<T>) -> Response<*>): Pushed<T> {
     val accepted = mutableListOf<T>()
-    val dropped = mutableListOf<T>()
+    val refused = mutableListOf<Refusal<T>>()
     for (batch in ops.chunked(500)) {
         val reply = send(batch)
         when {
@@ -58,14 +69,14 @@ suspend fun <T> pushOps(ops: List<T>, refusals: Set<Int>, send: suspend (List<T>
                 val one = send(listOf(op))
                 when {
                     one.isSuccessful -> accepted += op
-                    one.code() in refusals -> dropped += op
+                    one.code() in refusals -> refused += Refusal(op, one.code(), one.refusal())
                     else -> throw IOException("HTTP ${one.code()}")
                 }
             }
             else -> throw IOException("HTTP ${reply.code()}")
         }
     }
-    return Pushed(accepted, dropped)
+    return Pushed(accepted, refused)
 }
 
 @HiltWorker

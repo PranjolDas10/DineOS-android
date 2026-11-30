@@ -11,6 +11,7 @@ import dev.dineos.app.data.PendingCount
 import dev.dineos.app.data.PendingWaste
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.EditDao
+import dev.dineos.app.data.RefusedOps
 import dev.dineos.app.data.StockDao
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
@@ -144,6 +145,7 @@ class StockSyncTest {
     private val api = mockk<InventoryApi>()
     private val write = mockk<StockWriteApi>()
     private val dao = FakeStockDao()
+    private val refusedDao = FakeRefusedDao()
     private val paneer = UUID(1, 1)
 
     @Before
@@ -155,7 +157,7 @@ class StockSyncTest {
     @After
     fun stop() = storage.close()
 
-    private fun repository() = StockRepository(api, write, dao, mockk<EditDao> { every { edits() } returns flowOf(emptyList()) }, mockk(relaxed = true), OkHttpClient(), folder.root)
+    private fun repository() = StockRepository(api, write, dao, mockk<EditDao> { every { edits() } returns flowOf(emptyList()) }, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
 
     private fun ok() = Response.success(Unit)
     private fun error(code: Int) = Response.error<Unit>(code, "".toResponseBody())
@@ -358,11 +360,12 @@ class PhotoFallbackTest {
     }
 }
 
-private class FakeStockDao : StockDao() {
+class FakeStockDao : StockDao() {
     val stock = MutableStateFlow<List<StockRow>>(emptyList())
     val counts = MutableStateFlow<List<PendingCount>>(emptyList())
     val waste = MutableStateFlow<List<PendingWaste>>(emptyList())
     override fun stock(): Flow<List<StockRow>> = stock
+    override suspend fun nameOf(id: String) = stock.value.firstOrNull { it.ingredientId == id }?.name
     override fun counts(): Flow<List<PendingCount>> = counts
     override fun waste(): Flow<List<PendingWaste>> = waste
     override suspend fun pendingCounts() = counts.value.sortedBy { it.id }

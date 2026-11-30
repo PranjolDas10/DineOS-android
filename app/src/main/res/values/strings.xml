@@ -299,6 +299,8 @@
 
     <string name="suppliers_title">Suppliers</string>
     <string name="suppliers_empty">No suppliers yet.</string>
+    <string name="suppliers_offline">Offline. Showing the suppliers saved on this phone.</string>
+    <string name="suppliers_offline_empty">Offline, and no suppliers are saved on this phone yet.</string>
     <string name="suppliers_no_phone">No phone number</string>
     <string name="suppliers_call">Call %s</string>
 
@@ -359,6 +361,26 @@
         <item quantity="other">%d conflicts</item>
     </plurals>
     <string name="sync_queue_edits">Record edits</string>
+    <plurals name="sync_refused">
+        <item quantity="one">%d refused</item>
+        <item quantity="other">%d refused</item>
+    </plurals>
+    <string name="refused_review">Review</string>
+    <string name="refused_title">Refused by the server</string>
+    <string name="refused_intro">The server won\'t take these, and sending them again won\'t change that. Read why, then discard.</string>
+    <string name="refused_discard">Discard</string>
+    <string name="refused_discard_one">Discard %s</string>
+    <string name="refused_kind_check">Check-off</string>
+    <string name="refused_kind_check_photo">Checklist photo</string>
+    <string name="refused_kind_count">Count</string>
+    <string name="refused_kind_waste">Waste entry</string>
+    <string name="refused_kind_edit">Edit</string>
+    <string name="refused_403">Not allowed for your role.</string>
+    <string name="refused_404">What it was about is gone from the server.</string>
+    <string name="refused_409">It conflicts with what the server has.</string>
+    <string name="refused_422">The server can\'t store it.</string>
+    <string name="refused_other">The server refused it (HTTP %d).</string>
+    <string name="refused_at">Refused %s</string>
     <string name="conflicts_resolve">Resolve</string>
     <string name="conflicts_title">Resolve conflicts</string>
     <string name="conflicts_why">Someone saved this on another device before your edit reached the server. Pick what to keep for each field you both changed.</string>
