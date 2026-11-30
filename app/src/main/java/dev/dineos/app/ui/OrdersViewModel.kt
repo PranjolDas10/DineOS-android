@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -121,7 +122,8 @@ class OrdersViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            accounts.account.map { a -> a?.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: clock.zone }.distinctUntilChanged().collect { z ->
+            // Not on null: a wipe empties the account, and a reload then would refill the cache.
+            accounts.account.filterNotNull().map { a -> runCatching { ZoneId.of(a.timezone) }.getOrNull() ?: clock.zone }.distinctUntilChanged().collect { z ->
                 if (z == zone) return@collect
                 val following = day.value == lastToday
                 zone = z

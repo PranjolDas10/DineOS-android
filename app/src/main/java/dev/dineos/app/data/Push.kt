@@ -87,7 +87,7 @@ class PushRegistrar @Inject constructor(private val devices: DevicesApi, private
         val t = token ?: tokens.current() ?: return false
         return try {
             val reply = devices.registerDevice(DeviceIn(token = t))
-            if (reply.code() >= 500) null else reply.isSuccessful
+            if (reply.code() >= 500 || reply.code() == 408 || reply.code() == 429) null else reply.isSuccessful
         } catch (_: IOException) {
             null
         }

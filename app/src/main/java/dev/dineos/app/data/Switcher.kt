@@ -99,15 +99,16 @@ class RestaurantSwitcher @Inject constructor(
      * token is spent (a 401), which means the switch went through. A refresh that works means it
      * didn't, and rotates the pair as any refresh would. No answer at all: assume it didn't, and
      * the next 401 settles it. */
-    private suspend fun stillMine(current: Tokens): Boolean {
+    private suspend fun stillMine(current: Tokens): Boolean = withContext(NonCancellable) {
+        // Not cancellable: a refresh the server ran must have its new pair saved.
         val reply = try {
             auth.refresh(RefreshIn(current.refresh))
         } catch (_: IOException) {
-            return true
+            return@withContext true
         } catch (_: SerializationException) {
-            return true
+            return@withContext true
         }
         reply.body()?.let { session.replace(current.refresh, Tokens(it.accessToken, it.refreshToken)) }
-        return reply.code() != 401
+        reply.code() != 401
     }
 }

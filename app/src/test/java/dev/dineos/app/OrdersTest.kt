@@ -166,6 +166,15 @@ class OrdersViewModelTest {
     }
 
     @Test
+    fun `a wiped account (sign-out, switch) doesn't reload the day into the wiped cache`() = runTest {
+        account.value = Account("t", "Spice Route Kitchen", "owner", "Pacific/Auckland")
+        OrdersViewModel(repository, accounts, clock, SignOutGate())
+        coVerify(exactly = 1) { repository.load(any(), any()) }
+        account.value = null
+        coVerify(exactly = 1) { repository.load(any(), any()) }
+    }
+
+    @Test
     fun `lines kept from an earlier look show when the server can't be reached`() = runTest {
         val items = listOf(OrderItemOut(name = "Dal makhani", menuItemId = null, quantity = "1.000", unitPriceCents = 1400, lineTotalCents = 1400))
         coEvery { repository.cachedLines("1") } returns items
