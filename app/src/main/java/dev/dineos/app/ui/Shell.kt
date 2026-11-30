@@ -1,5 +1,7 @@
 package dev.dineos.app.ui
 
+import dev.dineos.app.data.RecordKind
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -90,6 +92,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object WasteLogRoute
 @Serializable data object SyncRoute
 @Serializable data object SettingsRoute
+@Serializable data object ConflictsRoute
+// kind is a RecordKind name: routes carry plain strings.
+@Serializable data class EditRecordRoute(val kind: String, val id: String)
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
 private enum class Tab(val kind: TabKind, val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
@@ -112,6 +117,7 @@ fun AppShell(
     alerts: AlertsViewModel,
     more: MoreViewModel,
     reference: ReferenceViewModel,
+    edits: EditViewModel,
     // Where a tapped notification asked to go; [onTargetHandled] clears it once we have.
     pushTarget: PushTarget? = null,
     onTargetHandled: () -> Unit = {},
@@ -157,6 +163,13 @@ fun AppShell(
         onTargetHandled()
     }
 
+    val conflicts by edits.conflicts.collectAsStateWithLifecycle()
+    val pendingSuppliers by edits.pendingSuppliers.collectAsStateWithLifecycle()
+    val openConflicts = { nav.navigate(ConflictsRoute) { launchSingleTop = true } }
+    // Edits are for managers: the server refuses staff, so the forms aren't offered.
+    val editRecord = { kind: RecordKind -> { id: String -> nav.navigate(EditRecordRoute(kind.name, id)) } }
+
+    CompositionLocalProvider(LocalConflicts provides Conflicts(conflicts.size, openConflicts)) {
     Scaffold(
         bottomBar = {
             Column {
@@ -223,7 +236,7 @@ fun AppShell(
                 }
             }
             navigation<CountGraph>(startDestination = CountRoute) {
-                composable<CountRoute> { CountScreen(count, onWastePhoto = { nav.navigate(WastePhotoRoute) }) }
+                composable<CountRoute> { CountScreen(count, onWastePhoto = { nav.navigate(WastePhotoRoute) }, onEditLimits = if (role.manages) editRecord(RecordKind.Ingredient) else null) }
                 composable<WastePhotoRoute> { entry ->
                     CaptureScreen(R.string.capture_waste_title, onPhoto = { count.wastePhoto(it); if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) nav.popBackStack() }, onBack = { nav.popBackStack() })
                 }
@@ -251,11 +264,17 @@ fun AppShell(
                 composable<ScheduleRoute> { ScheduleScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<RecipesRoute> { RecipesScreen(reference, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(DishRoute(it)) }) }
                 composable<DishRoute> { entry -> DishScreen(reference, entry.toRoute<DishRoute>().id, onBack = { nav.popBackStack() }) }
-                composable<SuppliersRoute> { SuppliersScreen(reference, onBack = { nav.popBackStack() }) }
+                composable<SuppliersRoute> { SuppliersScreen(reference, pendingSuppliers, onBack = { nav.popBackStack() }, onEdit = if (role.manages) editRecord(RecordKind.Supplier) else null) }
                 composable<WasteLogRoute> { WasteScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<SyncRoute> { SyncScreen(more, onBack = { nav.popBackStack() }) }
                 composable<SettingsRoute> { SettingsScreen(more, onBack = { nav.popBackStack() }, onSignOut = today::signOut) }
             }
+            composable<ConflictsRoute> { ConflictsScreen(edits, onBack = { nav.popBackStack() }) }
+            composable<EditRecordRoute> { entry ->
+                val route = entry.toRoute<EditRecordRoute>()
+                EditRecordScreen(edits, RecordKind.valueOf(route.kind), route.id, onBack = { nav.popBackStack() }, onResolve = { nav.popBackStack(); openConflicts() })
+            }
         }
+    }
     }
 }

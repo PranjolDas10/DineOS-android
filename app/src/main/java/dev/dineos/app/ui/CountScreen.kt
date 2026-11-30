@@ -93,7 +93,7 @@ import java.math.BigDecimal
  * whether the server has it yet. Waste, the other thing done here, is the one FAB. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit) {
+fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((String) -> Unit)? = null) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Refresh whenever the screen appears, not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
@@ -141,7 +141,13 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit) {
 
     when (val sheet = ui.sheet) {
         is CountSheet.Count -> ui.item(sheet.ingredientId)?.let { item ->
-            CountEditor(item, onSave = { vm.saveCount(item.ingredientId, it) }, onWaste = { vm.openWaste(item.ingredientId) }, onDismiss = vm::close)
+            CountEditor(
+                item,
+                onSave = { vm.saveCount(item.ingredientId, it) },
+                onWaste = { vm.openWaste(item.ingredientId) },
+                onDismiss = vm::close,
+                onEditLimits = onEditLimits?.let { edit -> { vm.close(); edit(item.ingredientId) } },
+            )
         }
         is CountSheet.Waste -> WasteEditor(sheet.draft, ui.items, onChange = vm::editWaste, onPhoto = onWastePhoto, onSave = vm::saveWaste, onDismiss = vm::close)
         null -> Unit
@@ -235,7 +241,7 @@ private fun StockLine(item: StockItem, onOpen: () -> Unit) {
 /** Big minus, the amount, big plus: 64dp each, so a wet thumb can't miss. The field takes the
  * number keypad for a count that's far from the last one. */
 @Composable
-private fun QuantityStepper(text: String, onText: (String) -> Unit, unit: CountUnit, @StringRes label: Int, enabled: Boolean = true, onDone: () -> Unit = {}) {
+internal fun QuantityStepper(text: String, onText: (String) -> Unit, unit: CountUnit, @StringRes label: Int, enabled: Boolean = true, onDone: () -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FilledTonalIconButton(onClick = { onText(step(text, unit, up = false)) }, enabled = enabled, modifier = Modifier.size(64.dp)) {
             Icon(painterResource(R.drawable.lucide_minus), stringResource(R.string.count_less))
@@ -270,7 +276,7 @@ private fun EditorSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun CountEditor(item: StockItem, onSave: (String) -> Unit, onWaste: () -> Unit, onDismiss: () -> Unit) {
+private fun CountEditor(item: StockItem, onSave: (String) -> Unit, onWaste: () -> Unit, onDismiss: () -> Unit, onEditLimits: (() -> Unit)?) {
     val unit = CountUnit.of(item.baseUnit)
     val expected = item.onHand?.let { unit.fromBase(it) }
     // Starts at what's expected, so a shelf that matches is one tap, and a near miss two or three.
@@ -296,6 +302,12 @@ private fun CountEditor(item: StockItem, onSave: (String) -> Unit, onWaste: () -
         OutlinedButton(onClick = onWaste, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Icon(painterResource(R.drawable.lucide_trash), contentDescription = null, modifier = Modifier.padding(end = 8.dp))
             Text(stringResource(R.string.count_log_waste))
+        }
+        if (onEditLimits != null) {
+            OutlinedButton(onClick = onEditLimits, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Icon(painterResource(R.drawable.lucide_sliders_horizontal), contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text(stringResource(R.string.edit_limits))
+            }
         }
     }
 }

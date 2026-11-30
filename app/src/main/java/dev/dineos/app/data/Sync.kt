@@ -74,13 +74,16 @@ class SyncWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val checklist: ChecklistRepository,
     private val stock: StockRepository,
+    private val edits: EditRepository,
     private val prefs: AppPrefs,
 ) : CoroutineWorker(context, params) {
-    // Both run every time: a stuck checklist must not hold back a count, or the other way round.
+    // All run every time: a stuck checklist must not hold back a count, or the other way round.
+    // Edits go before the stock pull, so a new par level comes back with the levels.
     override suspend fun doWork(): Result {
         val checks = checklist.sync()
+        val changed = edits.sync()
         val counts = stock.sync()
-        if (!(checks && counts)) return Result.retry()
+        if (!(checks && changed && counts)) return Result.retry()
         prefs.setLastSync(System.currentTimeMillis())
         return Result.success()
     }

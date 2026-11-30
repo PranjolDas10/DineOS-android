@@ -9,8 +9,8 @@ import javax.inject.Singleton
 
 /** What is still on this phone, per queue. [total] is what a sign-out or a restaurant switch
  * would lose if the server can't be reached. */
-data class Queues(val checks: Int = 0, val checkPhotos: Int = 0, val counts: Int = 0, val waste: Int = 0, val invoicePhotos: Int = 0) {
-    val total get() = checks + checkPhotos + counts + waste + invoicePhotos
+data class Queues(val checks: Int = 0, val checkPhotos: Int = 0, val counts: Int = 0, val waste: Int = 0, val invoicePhotos: Int = 0, val edits: Int = 0) {
+    val total get() = checks + checkPhotos + counts + waste + invoicePhotos + edits
 }
 
 /** One place that reads every offline queue and can drain them all, for the Sync status screen
@@ -20,13 +20,15 @@ class SyncMonitor @Inject constructor(
     private val checklist: ChecklistRepository,
     private val stock: StockRepository,
     private val receipts: ReceiptsRepository,
+    private val edits: EditRepository,
     private val prefs: AppPrefs,
 ) {
     val queues: Flow<Queues> = combine(
-        checklist.pendingChecks, checklist.pendingPhotos, stock.pendingCounts, stock.pendingWaste, receipts.pending.map { it.size },
-    ) { a, b, c, d, e -> Queues(a, b, c, d, e) }
+        combine(checklist.pendingChecks, checklist.pendingPhotos, stock.pendingCounts, stock.pendingWaste, receipts.pending.map { it.size }) { a, b, c, d, e -> Queues(a, b, c, d, e) },
+        edits.pendingCount,
+    ) { q, e -> q.copy(edits = e) }
 
-    val offline: Flow<Boolean> = combine(checklist.offline, stock.offline) { a, b -> a || b }
+    val offline: Flow<Boolean> = combine(checklist.offline, stock.offline, edits.offline) { a, b, c -> a || b || c }
 
     val lastSync: Flow<Instant?> = prefs.lastSync.map { it?.let(Instant::ofEpochMilli) }
 
@@ -34,9 +36,10 @@ class SyncMonitor @Inject constructor(
      * checklist can't hold back a count. True when nothing is left waiting. */
     suspend fun syncNow(): Boolean {
         val checks = checklist.sync()
+        val changed = edits.sync()
         val counts = stock.sync()
         val photos = receipts.upload()
-        val ok = checks && counts && photos
+        val ok = checks && changed && counts && photos
         if (ok) prefs.setLastSync(System.currentTimeMillis())
         return ok
     }

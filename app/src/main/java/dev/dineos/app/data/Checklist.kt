@@ -144,8 +144,9 @@ abstract class ChecklistDao {
     entities = [
         ItemRow::class, PendingCheck::class, OrderRow::class, PendingUpload::class,
         PendingPhoto::class, StockRow::class, PendingCount::class, PendingWaste::class, ShiftRow::class,
+        RecordRow::class, PendingEdit::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -154,6 +155,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun uploads(): UploadDao
     abstract fun stock(): StockDao
     abstract fun shifts(): ShiftDao
+    abstract fun edits(): EditDao
 }
 
 private val random = SecureRandom()

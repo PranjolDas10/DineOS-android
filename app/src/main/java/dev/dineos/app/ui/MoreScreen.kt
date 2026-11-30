@@ -277,6 +277,7 @@ private fun QueueList(q: Queues) {
         R.string.sync_queue_counts to q.counts,
         R.string.sync_queue_waste to q.waste,
         R.string.sync_queue_invoices to q.invoicePhotos,
+        R.string.sync_queue_edits to q.edits,
     ).filter { it.second > 0 }
     if (rows.isEmpty()) {
         Text(stringResource(R.string.sync_nothing_waiting), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -32,6 +32,7 @@ import dev.dineos.app.ui.OrdersViewModel
 import dev.dineos.app.ui.ReceiptsViewModel
 import dev.dineos.app.ui.ReviewViewModel
 import dev.dineos.app.ui.AppShell
+import dev.dineos.app.ui.EditViewModel
 import dev.dineos.app.ui.CountViewModel
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private val alerts: AlertsViewModel by viewModels()
     private val more: MoreViewModel by viewModels()
     private val reference: ReferenceViewModel by viewModels()
+    private val edits: EditViewModel by viewModels()
 
     // Where a tapped notification asked to go; cleared once the shell has gone there.
     private val pushTarget = MutableStateFlow<PushTarget?>(null)
@@ -117,7 +119,7 @@ class MainActivity : ComponentActivity() {
                             }
                             tenant = now
                         }
-                        AppShell(today, count, orders, receipts, review, alerts, more, reference, target, onTargetHandled = { pushTarget.value = null })
+                        AppShell(today, count, orders, receipts, review, alerts, more, reference, edits, target, onTargetHandled = { pushTarget.value = null })
                     }
                 }
             }
