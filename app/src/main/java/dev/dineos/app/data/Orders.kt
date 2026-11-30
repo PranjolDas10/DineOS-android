@@ -15,6 +15,8 @@ import dev.dineos.api.model.OrderOut
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.Instant
@@ -115,6 +117,12 @@ fun reconnectDelayMillis(failures: Int, jitter: Double = Random.nextDouble()): L
 class OrdersRepository @Inject constructor(private val api: OrdersApi, private val dao: OrderDao, private val stream: OrderStream) {
     fun day(day: LocalDate): Flow<List<OrderRow>> = dao.day(day.toString())
 
+    // A pull and a streamed order write the same cache. Without this, a pull whose snapshot
+    // predates an order could land after that order's upsert and wipe it, and the stream would
+    // never send it again. Held across the whole pull (fetch and replace), an order that arrives
+    // mid-pull waits and is applied on top of the snapshot.
+    private val cacheLock = Mutex()
+
     /** Keeps [day]'s cache current while collected, and says where the connection stands.
      * Every (re)connection pulls the whole day first, because the server's catch-up after a gap
      * is best effort; then each streamed order is written into the cache as it arrives. When the
@@ -139,7 +147,7 @@ class OrdersRepository @Inject constructor(private val api: OrdersApi, private v
                             // The cache holds one day; an order from another day (after midnight,
                             // say) belongs to a day this screen isn't showing.
                             val row = event.order.toRow(day)
-                            if (Instant.ofEpochMilli(row.placedAt).atZone(zone).toLocalDate() == day) dao.upsert(row)
+                            if (Instant.ofEpochMilli(row.placedAt).atZone(zone).toLocalDate() == day) cacheLock.withLock { dao.upsert(row) }
                             event.id?.let { lastId = it }
                         }
                     }
@@ -158,7 +166,9 @@ class OrdersRepository @Inject constructor(private val api: OrdersApi, private v
 
     /** Replaces the cache with [day]'s orders, midnight to midnight in [zone]. False when the
      * server couldn't be reached or answered with an error; the cache then keeps what it had. */
-    suspend fun load(day: LocalDate, zone: ZoneId): Boolean = try {
+    suspend fun load(day: LocalDate, zone: ZoneId): Boolean = cacheLock.withLock { pull(day, zone) }
+
+    private suspend fun pull(day: LocalDate, zone: ZoneId): Boolean = try {
         val start = day.atStartOfDay(zone).toInstant().toString()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant().toString()
         val reply = api.listOrders(start, end)

@@ -20,6 +20,7 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -29,7 +30,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -201,6 +204,35 @@ class LiveFeedTest {
     }
 
     @Test
+    fun `an order that arrives during a pull is applied after the pull, not wiped by it`() = runTest {
+        val a = order()
+        val (repo, _) = fresh({
+            emit(StreamEvent.Order("e1", a))
+            awaitCancellation()
+        })
+        val release = CompletableDeferred<Unit>()
+        coEvery { api.listOrders(any(), any()) } coAnswers {
+            release.await() // a snapshot taken before the order existed
+            Response.success(OrderList(emptyList()))
+        }
+
+        val pull = launch { repo.load(Today, Toronto) }
+        runCurrent()
+        val live = launch { repo.live(Today, Toronto).collect { } }
+        runCurrent()
+        coVerify(exactly = 0) { dao.upsert(any()) } // waiting for the pull to finish
+
+        release.complete(Unit)
+        runCurrent()
+        pull.join()
+        coVerifyOrder {
+            dao.replace(emptyList())
+            dao.upsert(row(a))
+        }
+        live.cancel()
+    }
+
+    @Test
     fun `a refused stream ends the feed instead of retrying`() = runTest {
         val (repo, stream) = fresh({ throw StreamRefused(403) })
 
@@ -269,10 +301,17 @@ class SseOrderStreamTest {
     }
 }
 
+/** A clock the test can move. */
+private class Ticking(var now: Instant) : Clock() {
+    override fun instant(): Instant = now
+    override fun getZone(): ZoneId = Toronto
+    override fun withZone(zone: ZoneId): Clock = this
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveOrdersViewModelTest {
     private val repository = mockk<OrdersRepository>()
-    private val clock = Clock.fixed(Instant.parse("2026-11-29T18:00:00Z"), Toronto)
+    private val clock = Ticking(Instant.parse("2026-11-29T18:00:00Z"))
     private val connected = mutableListOf<LocalDate>()
     private val state = MutableStateFlow(LiveState.Live)
     private var open = false
@@ -333,6 +372,57 @@ class LiveOrdersViewModelTest {
             assertTrue(open)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `selecting today again keeps the connection instead of reopening it`() = runTest {
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        vm.resume()
+        vm.selectDay(Today)
+        vm.resume()
+        assertEquals(listOf(Today), connected)
+        vm.pause()
+    }
+
+    @Test
+    fun `a refused stream is not asked for again until the restaurant changes`() = runTest {
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        vm.resume()
+        state.value = LiveState.Off
+        vm.pause()
+        vm.resume()
+        assertEquals(1, connected.size) // no second request that would only 403 again
+
+        vm.reset()
+        assertEquals(2, connected.size) // a switch may bring a role that has the feed
+        vm.pause()
+    }
+
+    @Test
+    fun `a switch restarts the feed for the new restaurant while the screen is on show`() = runTest {
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        vm.resume()
+        vm.reset()
+        assertEquals(listOf(Today, Today), connected)
+        assertTrue(open)
+        vm.pause()
+    }
+
+    @Test
+    fun `a screen left past midnight comes back on the new day, live`() = runTest {
+        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        vm.resume()
+        vm.pause()
+        clock.now = Instant.parse("2026-11-30T18:00:00Z")
+
+        vm.ui.test {
+            vm.resume()
+            assertEquals(Today.plusDays(1), expectMostRecentItem().day)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(Today, Today.plusDays(1)), connected)
+        coVerify { repository.load(Today.plusDays(1), Toronto) }
+        vm.pause()
     }
 
     @Test

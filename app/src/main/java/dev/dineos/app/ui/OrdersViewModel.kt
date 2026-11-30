@@ -11,6 +11,7 @@ import dev.dineos.app.data.SignOutGate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -92,7 +94,10 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
 
     private var loading: Job? = null
     private var streaming: Job? = null
+    private var streamingDay: LocalDate? = null
     private var visible = false
+    private var refused = false // the server said 403: this person's role has no live feed
+    private var lastToday = LocalDate.now(clock)
 
     // Sign-out waits for both: a load or an arriving order would refill the cache it just wiped.
     private val unhook = gate.beforeWipe { loading?.cancelAndJoin(); streaming?.cancelAndJoin() }
@@ -103,10 +108,14 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
     fun reset() {
         loading?.cancel()
         streaming?.cancel()
+        streaming = null
         live.value = null
+        refused = false // another restaurant may give this person another role
         _open.value = null
         channel.value = null
         day.value = LocalDate.now(clock)
+        lastToday = day.value
+        syncStream() // still on show: follow the new restaurant
     }
 
     /** A newer load cancels the one in flight: tapping back three days must not let a slow
@@ -135,6 +144,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
      * the connection is open only while someone can see it. */
     fun resume() {
         visible = true
+        rollOverIfNeeded()
         syncStream()
     }
 
@@ -144,14 +154,45 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
         syncStream()
     }
 
-    /** Streams while the screen is visible and showing today; otherwise there is nothing to follow. */
+    /** A phone left on this screen past midnight still says "Today" over yesterday's orders:
+     * if the day shown was today when last looked at, follow the calendar. */
+    private fun rollOverIfNeeded() {
+        val today = LocalDate.now(clock)
+        if (today == lastToday) return
+        val following = day.value == lastToday
+        lastToday = today
+        if (following) {
+            day.value = today
+            refresh()
+        }
+    }
+
+    /** Streams while the screen is visible and showing today; otherwise there is nothing to
+     * follow. Does nothing when that stream is already running (selecting today again must not
+     * drop the connection and its resume point), and never retries a 403. */
     private fun syncStream() {
+        val d = day.value
+        val wanted = visible && !refused && d == LocalDate.now(clock)
+        if (wanted && streaming?.isActive == true && streamingDay == d) return
         streaming?.cancel()
         streaming = null
+        streamingDay = null
         live.value = null
-        val d = day.value
-        if (!visible || d != LocalDate.now(clock)) return
-        streaming = viewModelScope.launch { repository.live(d, clock.zone).collect { live.value = it } }
+        if (!wanted) return
+        streamingDay = d
+        streaming = viewModelScope.launch {
+            // Past midnight the stream's day is yesterday: move on to the new one.
+            launch {
+                delay(Duration.between(clock.instant(), d.plusDays(1).atStartOfDay(clock.zone).toInstant()).toMillis())
+                rollOverIfNeeded()
+                refresh()
+                syncStream()
+            }
+            repository.live(d, clock.zone).collect {
+                live.value = it
+                if (it == LiveState.Off) refused = true
+            }
+        }
     }
 
     fun selectChannel(c: String?) {
