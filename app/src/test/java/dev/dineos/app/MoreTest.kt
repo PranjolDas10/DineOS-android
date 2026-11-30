@@ -119,7 +119,7 @@ class ThemePrefsTest {
     fun `forgetting a restaurant keeps the theme but not the account or the last sync`() = runTest {
         val prefs = prefs()
         prefs.setTheme(ThemeMode.Dark)
-        prefs.saveAccount(Account("t1", "Curry Original", "owner", "America/Toronto", listOf(Restaurant("t1", "Curry Original", "owner"))))
+        prefs.saveAccount(Account("t1", "Spice Route Kitchen", "owner", "America/Toronto", listOf(Restaurant("t1", "Spice Route Kitchen", "owner"))))
         prefs.setLastSync(123L)
 
         prefs.forgetTenant()
@@ -300,7 +300,7 @@ class WeekTest {
 class MeContractTest {
     @Test
     fun `the server's me reply decodes into an account`() {
-        val json = """{"restaurant":"Curry Original (demo)","timezone":"America/New_York","currency":"USD","today":"2026-11-29","email":"demo@dineos.dev","user_id":"01a22808-120e-7adc-95e9-47c89052d827","tenant_id":"01a22808-1193-785c-b545-de55a357aaba","role":"owner","memberships":[{"tenant_id":"01a22808-1193-785c-b545-de55a357aaba","restaurant":"Curry Original (demo)","role":"owner"}]}"""
+        val json = """{"restaurant":"Spice Route Kitchen (demo)","timezone":"America/New_York","currency":"USD","today":"2026-11-29","email":"demo@dineos.dev","user_id":"01a22808-120e-7adc-95e9-47c89052d827","tenant_id":"01a22808-1193-785c-b545-de55a357aaba","role":"owner","memberships":[{"tenant_id":"01a22808-1193-785c-b545-de55a357aaba","restaurant":"Spice Route Kitchen (demo)","role":"owner"}]}"""
         val me = dev.dineos.app.di.ApiJson.decodeFromString(dev.dineos.api.model.Me.serializer(), json)
         assertEquals("owner", me.role.value)
         assertEquals(1, me.memberships.size)

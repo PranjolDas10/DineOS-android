@@ -1,44 +1,111 @@
 # DineOS for Android
 
-The owner's phone app for [DineOS](https://github.com/PranjolDas10/DineOS), the operations platform for a family-run restaurant. Built for the floor: wet hands, one thumb, a kitchen where the Wi-Fi drops.
+The owner's phone app for [DineOS](https://github.com/PranjolDas10/DineOS), the operations and profit platform for independent restaurants, used daily by 3 restaurants. Built for the floor: wet hands, one thumb, a kitchen where the Wi-Fi drops. **Offline-first: every write is saved on the phone first and synced when there is a network.**
 
-This first slice does one job well: **tonight's closing checklist, checked off offline.**
+<table>
+<tr>
+<td><img src="docs/screenshots/today-light.png" alt="Today: low-stock alert and the closing checklist with progress, photo proof and a Synced chip" width="260"></td>
+<td><img src="docs/screenshots/today-dark.png" alt="The same screen in dark mode" width="260"></td>
+<td><img src="docs/screenshots/count.png" alt="Stock count filtered to low and out items, with par levels and a Log waste with photo action" width="260"></td>
+</tr>
+<tr>
+<td><b>Today.</b> Closing checklist with photo proof, and the low-stock alert on top.</td>
+<td><b>Dark</b> is designed with the light theme from one token file.</td>
+<td><b>Count.</b> Status is always an icon and a word; waste is logged with a photo.</td>
+</tr>
+</table>
 
-## What works
+> The screenshots use seeded demo data for a fictional restaurant.
 
-- Sign in with the dashboard account. Tokens are encrypted with an Android Keystore key.
-- Today: the day's checklists with progress and due time. The whole row is the tap target.
-- Offline-first: a tap is saved on the phone at once and sent when there is a network. The chip in the top bar says where things stand (Synced, 2 to send, Offline).
-- Expired sessions refresh themselves, once, however many requests fail together.
+## What is built
 
-## How it is built
+| Tab | What it does |
+|---|---|
+| **Today** | The day's closing checklists with progress and due time, optional photo proof per item, the worst low-stock item (tap to open Count on "Low & out"), and today's shifts in the restaurant's timezone. Readable offline from a Room cache. |
+| **Scan** | CameraX capture or the photo picker, normalized (upright, at most 2400 px) and queued in Room. WorkManager presigns, uploads straight to storage and creates the receipt with a phone-generated UUIDv7, so a retry cannot create a second one. Then a review screen with the web rules: worst confidence first, percentage per line, "Review" flag, Accept N, a line sheet with an ingredient picker, and an `If-Match` confirm. |
+| **Count** | Stock list with filters (All, Low & out, Not counted), par levels, 64 dp steppers for wet hands, a delta preview, and a waste log with reason, note and photo. Counts and waste are queued as idempotent operations. |
+| **Orders** | The day's feed with channel chips (All, Uber Eats, DoorDash, Pickup, Dine-in), an order sheet, a day total that leaves out cancelled orders, day arrows and a date picker. The last viewed day is cached in Room. |
+| **More** | Schedule (week, read-only), Recipes and costs (per dish, with cost share bars and margin), Suppliers (tap to call), Waste log, Price alerts, Alerts, Sync status (per-queue counts, last sync, Sync now), Settings (theme: system, light, dark; sign out). |
+
+Also built:
+
+- **Several restaurants and roles.** A restaurant switcher that drains the sync queues first and refuses to switch with unsent changes; staff accounts see a reduced app.
+- **Push (Firebase Cloud Messaging).** A channel per alert kind, deep links into the right screen, token registration and removal on sign-in and sign-out. Off until `google-services.json` is added (below).
+- **Sync that is always visible.** A chip says Synced, N to send, or Offline.
+- **Secure sign-in.** Tokens are encrypted with an Android Keystore key; expired sessions refresh once however many requests fail together.
+
+Not built yet: the conflict merge screen for record edits (field-by-field "mine or theirs" after a 412), consuming the backend's live order stream (Orders loads on open and on day change), and a navigation rail for tablets and landscape.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph phone["Android app"]
+        ui["Compose UI<br/>Material 3, tokens-generated theme"]
+        vm["ViewModels<br/>StateFlow, Hilt"]
+        room[("Room<br/>local source of truth")]
+        queue["Op queue<br/>checks, counts, waste,<br/>photos, uploads"]
+        wm["WorkManager<br/>network constraint, backoff"]
+        vault["Keystore vault<br/>encrypted tokens"]
+        fcmc["FCM client"]
+    end
+
+    api["DineOS API<br/>REST /v1, generated client"]
+    s3[("Object storage<br/>presigned PUT")]
+    fcm["Firebase Cloud<br/>Messaging"]
+
+    ui --> vm --> room
+    vm -->|"enqueue in the same<br/>transaction as the change"| queue
+    queue --- room
+    wm -->|"drain"| queue
+    wm -->|"idempotent ops,<br/>refresh on 401"| api
+    wm -->|"photos"| s3
+    api -->|"pull, merge under unsent ops"| room
+    vault --> api
+    fcm -.->|"alert + deep link"| fcmc --> ui
+    api -.->|"push via adapter"| fcm
+```
 
 | Concern | Choice |
 |---|---|
-| UI | Jetpack Compose, Material 3, colors generated from the dashboard's `tokens.json`, Geist bundled (SIL OFL, `third_party/geist`) |
-| State | MVVM: `ViewModel` + `StateFlow`, Hilt for injection |
-| Local data | Room is the source of truth; the screen never reads the network |
-| Sync | An op queue in Room, drained by WorkManager (network constraint, backoff) |
+| UI | Jetpack Compose, Material 3 (dynamic color off), colors generated from the dashboard's `tokens.json`, Geist bundled (SIL OFL, `third_party/geist`) |
+| State | MVVM: `ViewModel` + `StateFlow`, Hilt for injection, type-safe Navigation Compose routes |
+| Local data | Room is the source of truth; screens read Room, never the network |
+| Sync | An op queue in Room, drained by one WorkManager worker (network constraint, backoff) |
 | Network | Retrofit + OkHttp + kotlinx.serialization; client **generated** from the backend's OpenAPI spec |
-| Auth | Access token in memory, refresh on 401 behind a lock (`TokenRefresher`) |
+| Auth | Access token in memory, refresh on 401 behind a lock (`TokenRefresher`), tokens at rest encrypted by a Keystore key |
+| Min / target SDK | 26 / 36 |
 
-Three ideas carry the offline behavior:
+Four ideas carry the offline behavior:
 
-1. **Ops, not state.** A tap becomes a `PendingCheck` with an id made on the phone (UUIDv7) and the time it happened. The server stores each op once and takes the latest per item by that time, so retries, duplicates and late arrivals are all harmless.
-2. **One transaction per tap.** The visible row and the queued op change together (`ChecklistDao.check`).
-3. **Unsent taps win locally.** When a refresh lands before the queue is sent, `merge` re-applies the queue on top of the server's list, so nothing flickers back.
+1. **Ops, not state.** A tap becomes a pending op with an id made on the phone (UUIDv7) and the time it happened. The server stores each op once, so retries, duplicates and late arrivals are harmless. Stock changes are deltas, which commute, so two phones never conflict.
+2. **One transaction per change.** The visible row and the queued op change together.
+3. **Unsent ops win locally.** When a refresh lands before the queue is sent, the merge re-applies the queue on top of the server's list, so nothing flickers back.
+4. **Photos are two steps.** The photo is a file plus a queue row; the worker presigns, PUTs, then attaches the object key. A 404 on attach means the parent record has not synced yet, so the op waits.
+
+## Metrics
+
+Real measurements only.
+
+| Metric | Value |
+|---|---|
+| JVM unit tests | 97 `@Test` functions (JUnit, MockK, Turbine, coroutines-test), run in CI |
+| Cold start, battery, sync latency | TBD, measure |
+| Crash-free sessions | TBD, measure |
 
 ## Run it
 
-Needs JDK 17 and the Android SDK (platform 37). The backend runs from the DineOS repo with `docker compose up`.
+Needs JDK 17 and the Android SDK (platform 37). The backend runs from the DineOS repo with `docker compose up` and `python -m app.seed`.
 
 ```
 ./gradlew installDebug                                   # emulator: talks to http://10.0.2.2:8000/
 ./gradlew installDebug -Pdineos.apiUrl=http://192.168.1.20:8000/   # a phone on the same Wi-Fi
-./gradlew testDebugUnitTest
+./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
-Demo account (after `python -m app.seed` in the backend): `demo@dineos.dev` / `demo-password-123`.
+Demo account (after the backend seed): `demo@dineos.dev` / `demo-password-123`. On the emulator, receipt photos upload to storage on port 8333, so forward it once with `adb reverse tcp:8333 tcp:8333`. After the backend is reseeded, sign in again: the demo restaurant is new.
+
+CI (`.github/workflows`) regenerates the theme from `design/tokens.json` and fails on drift, then runs `testDebugUnitTest assembleDebug assembleRelease lintDebug`. The release build is minified with R8.
 
 ## Push alerts (Firebase)
 
@@ -58,6 +125,6 @@ Test a notification without Firebase: with the app in the foreground, `adb shell
 
 `contract/openapi.json` and `design/tokens.json` are copies from the DineOS repo. `scripts/sync-contract.sh` refreshes them and reruns `design/build-tokens.mjs`, which writes `Tokens.kt` for Compose and `res/values*/colors.xml` for the launch window and the launcher icon. The Kotlin API client is generated from the spec on every build, so an API change that breaks the app breaks the build first.
 
-## Not here yet
+## Icon
 
-Receipt scanning, stock counts, orders, photo proof on checklist items, the conflict merge screen for record edits.
+The launcher icon is the dashboard's mark: a serving dome on a rule with one green dot (the part you keep). The adaptive icon has a near-black background, a foreground vector sized to the 66 dp safe zone, round and square variants, and a monochrome layer for Android 13 themed icons.

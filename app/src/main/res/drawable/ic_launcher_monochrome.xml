@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the system tints the alpha of this layer with the wallpaper
+     colors. Same shapes as the foreground, one color; the gap between dot and dome keeps the dot. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,38.04m-4.76,0a4.76,4.76 0 1,0 9.52,0a4.76,4.76 0 1,0 -9.52,0" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M35.1,64.36A18.9,18.9 0 0 1 72.9,64.36Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M34.26,69.26H73.74A2.66,2.66 0 0 1 73.74,74.58H34.26A2.66,2.66 0 0 1 34.26,69.26Z" />
+</vector>
