@@ -76,8 +76,8 @@ abstract class ChecklistDao {
     @Query("SELECT * FROM checklist_items ORDER BY dueAt, runId, position")
     abstract fun items(): Flow<List<ItemRow>>
 
-    /** "Closing · Fryer off": what a check-off was about, for the list of refused ops. */
-    @Query("SELECT runName || ' · ' || label FROM checklist_items WHERE runId = :runId AND itemId = :itemId")
+    /** "Closing Â· Fryer off": what a check-off was about, for the list of refused ops. */
+    @Query("SELECT runName || ' Â· ' || label FROM checklist_items WHERE runId = :runId AND itemId = :itemId")
     abstract suspend fun itemName(runId: String, itemId: String): String?
 
     @Query("SELECT COUNT(*) FROM pending_checks")

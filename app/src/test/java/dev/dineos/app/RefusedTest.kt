@@ -6,6 +6,7 @@ import dev.dineos.api.model.StockLevelOut
 import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.EditRepository
 import dev.dineos.app.data.PendingCount
+import dev.dineos.app.data.PendingWaste
 import dev.dineos.app.data.RecordApi
 import dev.dineos.app.data.RecordKind
 import dev.dineos.app.data.RefusedDao
@@ -128,17 +129,34 @@ class RefusedStockTest {
     }
 
     @Test
-    fun `a refusal seen twice is one row, not two`() = runTest {
-        // The pull failed after the count was refused, so the op was resent and refused again.
+    fun `a refused count is out of the queue even when the pull after it fails, and a discard sticks`() = runTest {
         dao.counts.value = listOf(PendingCount("c1", paneer.toString(), "1", "2026-11-30T10:00:00Z"))
         coEvery { write.counts(any()) } returns Response.error(403, "".toResponseBody())
         coEvery { api.listStock() } throws IOException("dropped")
         val repo = repository()
+        val ops = RefusedOps(refusedDao)
 
-        assertFalse(repo.sync())
-        assertFalse(repo.sync())
-
+        assertFalse(repo.sync()) // the pull failed
+        assertTrue(dao.counts.value.isEmpty()) // but the op is not waiting to be refused again
         assertEquals(1, refusedDao.rows.size)
+
+        ops.discard("c1")
+        assertFalse(repo.sync())
+        assertTrue(refusedDao.rows.isEmpty()) // nothing to send, so nothing comes back
+    }
+
+    @Test
+    fun `a refused waste entry is kept, named, and its photo is deleted`() = runTest {
+        folder.newFile("w1.jpg").writeBytes(byteArrayOf(1))
+        dao.waste.value = listOf(PendingWaste("w1", paneer.toString(), "250", "spoiled", null, "2026-11-30T10:00:00Z", photo = false))
+        coEvery { write.waste(any()) } returns Response.error(422, "".toResponseBody())
+
+        assertTrue(repository().sync())
+
+        assertTrue(dao.waste.value.isEmpty())
+        val kept = refusedDao.rows.single()
+        assertEquals(listOf(RefusedKind.Waste.name, "Paneer"), listOf(kept.kind, kept.subject))
+        assertFalse(folder.root.resolve("w1.jpg").exists())
     }
 }
 
@@ -193,5 +211,12 @@ class StaffRecordsTest {
 
         assertFalse(repo.refreshSuppliers())
         assertEquals(listOf("Fresh Farms"), repo.suppliers.first().map { it.name })
+    }
+
+    @Test
+    fun `a role not known yet pulls everything, so a manager on a weak signal still has a snapshot`() = runTest {
+        role.value = null
+        assertTrue(repo.sync())
+        assertEquals(setOf("/v1/ingredients", "/v1/suppliers"), paths().toSet())
     }
 }

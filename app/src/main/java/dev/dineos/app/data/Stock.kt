@@ -169,10 +169,10 @@ abstract class StockDao {
     abstract suspend fun wasteStored(id: String, key: String?)
 
     @Query("DELETE FROM pending_counts WHERE id IN (:ids)")
-    protected abstract suspend fun deleteCounts(ids: List<String>)
+    abstract suspend fun deleteCounts(ids: List<String>)
 
     @Query("DELETE FROM pending_waste WHERE id IN (:ids)")
-    protected abstract suspend fun deleteWaste(ids: List<String>)
+    abstract suspend fun deleteWaste(ids: List<String>)
 
     @Query("DELETE FROM stock")
     protected abstract suspend fun clearStock()
@@ -301,7 +301,10 @@ class StockRepository @Inject constructor(
             val sentCounts = pushOps(counts, Refusals) { batch -> write.counts(CountsBody(batch.map { CountBody(it.id, it.ingredientId, it.countedQty, it.countedAt) })) }
             // 422 and the rest of [Refusals]: the entry can't be stored (its ingredient was deleted);
             // no retry can fix that. It is kept, with the reason, in [refused].
+            // Out of the queue at once, not with the pull below: if that fails, the op would stay
+            // queued, count as unsent, and come back as a second row after a Discard.
             refused.record(RefusedKind.Count, sentCounts.refused, { it.id }, { dao.nameOf(it.ingredientId).orEmpty() })
+            dao.deleteCounts(sentCounts.refused.map { it.op.id })
             var waiting = false
             val ready = dao.pendingWaste().mapNotNull { w ->
                 try {
@@ -315,6 +318,8 @@ class StockRepository @Inject constructor(
                 write.waste(WastesBody(batch.map { WasteBody(it.id, it.ingredientId, it.quantity, it.reason, it.note, it.objectKey, it.occurredAt) }))
             }
             refused.record(RefusedKind.Waste, sentWaste.refused, { it.id }, { dao.nameOf(it.ingredientId).orEmpty() })
+            dao.deleteWaste(sentWaste.refused.map { it.op.id })
+            sentWaste.refused.forEach { photoFile(it.op.id).delete() }
             val reply = api.listStock()
             val levels = reply.body() ?: throw IOException("HTTP ${reply.code()}")
             dao.settle(levels.map { it.toRow() }, sentCounts.settled.map { it.id }, sentWaste.settled.map { it.id })

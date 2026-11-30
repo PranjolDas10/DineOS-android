@@ -109,10 +109,11 @@ class EditViewModel @Inject constructor(private val edits: EditRepository, sessi
         .map<List<SupplierItem>, List<SupplierItem>?> { it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _suppliersOffline = MutableStateFlow(false)
+    private val _suppliersOffline = MutableStateFlow<Boolean?>(null)
 
-    /** True after a refresh that couldn't reach the server, until one does. */
-    val suppliersOffline: StateFlow<Boolean> = _suppliersOffline
+    /** Null until the first refresh has answered (an empty list before that isn't "no suppliers");
+     * then true after a refresh that couldn't reach the server, until one does. */
+    val suppliersOffline: StateFlow<Boolean?> = _suppliersOffline
 
     /** The Suppliers screen opening: bring the list up to date; the phone's copy shows meanwhile. */
     fun refreshSuppliers() {

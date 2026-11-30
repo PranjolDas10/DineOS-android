@@ -361,9 +361,10 @@ class EditRepository @Inject constructor(
         try {
             var done = true
             for (edit in dao.pendingEdits().filterNot { it.inConflict }) done = push(edit) && done
-            // Staff can't edit what only managers edit, so their phones don't download it. (An
-            // unknown role counts as staff and fills in at the next sync, once /me has answered.)
-            val manages = accounts.role().manages
+            // Staff can't edit what only managers edit, so their phones don't download it. A role
+            // not known yet (first run on a weak signal) pulls everything: staff may read these
+            // lists anyway, and a manager must not be left with no snapshot to edit from.
+            val manages = accounts.role()?.manages != false
             for (kind in RecordKind.entries) if (manages || !kind.managersOnly) pull(kind)
             _offline.value = false
             done
@@ -400,7 +401,7 @@ class EditRepository @Inject constructor(
                 }
                 reply.code() == 412 -> {
                     val now = api.get(kind.path, edit.recordId)
-                    if (now.code() == 404) return dropped(edit, 404, null)
+                    if (now.code() in Refusals) return dropped(edit, now.code(), problemDetail(now.errorBody()?.string()))
                     val row = kind.row(now.body() ?: throw IOException("HTTP ${now.code()}"))
                     dao.settle(edit.id, row, ::afterRefused)
                     edit = dao.edit(edit.id)?.takeUnless { it.inConflict } ?: return true

@@ -299,9 +299,9 @@ fun SuppliersScreen(vm: EditViewModel, onBack: () -> Unit, onEdit: ((String) -> 
     val list = suppliers.orEmpty()
     SubScreen(stringResource(R.string.suppliers_title), onBack) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (offline) {
+            if (offline == true) {
                 item { Status(ImageVector.vectorResource(R.drawable.lucide_cloud_off), stringResource(if (list.isEmpty()) R.string.suppliers_offline_empty else R.string.suppliers_offline), LocalTokens.current.warn, Modifier.padding(20.dp)) }
-            } else if (suppliers != null && list.isEmpty()) {
+            } else if (offline == false && list.isEmpty()) {
                 item { Empty(R.string.suppliers_empty) }
             }
             items(list, key = { it.id }) { SupplierRow(it, onEdit?.let { edit -> { edit(it.id) } }) }

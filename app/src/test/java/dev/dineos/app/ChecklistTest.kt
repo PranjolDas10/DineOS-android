@@ -131,6 +131,18 @@ class CheckPhotoSyncTest {
     private fun repository() = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
 
     @Test
+    fun `a photo the server refuses is kept as refused, named by its checklist line, and its file goes`() = runTest {
+        coEvery { dao.itemName(check.runId, check.itemId) } returns "Closing · Fryer off"
+        coEvery { api.attachCheckPhoto(any(), any()) } returns Response.error(422, "".toResponseBody())
+
+        assertTrue(repository().sync())
+
+        val kept = refusedDao.rows.single()
+        assertEquals(listOf(check.id, RefusedKind.CheckPhoto.name, "Closing · Fryer off", "422"), listOf(kept.id, kept.kind, kept.subject, kept.code.toString()))
+        assertFalse(folder.root.resolve("${check.id}.jpg").exists())
+    }
+
+    @Test
     fun `a photo whose check the server doesn't have yet waits for the next run`() = runTest {
         coEvery { api.attachCheckPhoto(any(), any()) } returns Response.error(404, "".toResponseBody())
         val repo = repository()

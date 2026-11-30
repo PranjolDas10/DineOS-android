@@ -286,7 +286,7 @@ private fun RefusedList(refused: List<RefusedOp>, onDiscard: (String) -> Unit) {
         HorizontalDivider()
         for (op in refused) {
             val kind = stringResource(refusedKindLabel(op.kind))
-            val title = if (op.subject.isBlank()) kind else "$kind · ${op.subject}"
+            val title = if (op.subject.isBlank()) kind else "$kind Â· ${op.subject}"
             val reason = op.detail?.takeIf { it.isNotBlank() } ?: stringResource(refusedReason(op.code), op.code)
             val at = SyncWhen.format(Instant.ofEpochMilli(op.at).atZone(ZoneId.systemDefault()))
             Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
