@@ -39,6 +39,8 @@ import dev.dineos.app.data.BearerInterceptor
 import dev.dineos.app.data.ChecklistDao
 import dev.dineos.app.data.KeystoreVault
 import dev.dineos.app.data.OrderDao
+import dev.dineos.app.data.OrderStream
+import dev.dineos.app.data.SseOrderStream
 import dev.dineos.app.data.FirebasePushTokens
 import dev.dineos.app.data.PushTokens
 import dev.dineos.app.data.Session
@@ -58,6 +60,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.io.File
 import java.time.Clock
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Named
 import javax.inject.Singleton
 
@@ -92,20 +95,40 @@ object AppModule {
     @Singleton
     fun http(): OkHttpClient = OkHttpClient()
 
+    /** One refresher for every authenticated client: it serializes token refreshes, and the server
+     * treats a refresh token used twice as theft, so two refreshers racing would end the session. */
     @Provides
     @Singleton
-    fun retrofit(session: Session, bare: OkHttpClient): Retrofit {
+    fun tokenRefresher(session: Session, bare: OkHttpClient) = TokenRefresher(session, bare, BuildConfig.API_URL.toHttpUrl(), ApiJson)
+
+    @Provides
+    @Singleton
+    fun retrofit(session: Session, bare: OkHttpClient, refresher: TokenRefresher): Retrofit {
         val baseUrl = BuildConfig.API_URL.toHttpUrl()
         // Sharing the bare client's connection pool: one pool, two configurations.
         val client = bare.newBuilder()
             .addInterceptor(BearerInterceptor(session))
-            .authenticator(TokenRefresher(session, bare, baseUrl, ApiJson))
+            .authenticator(refresher)
             .build()
         return Retrofit.Builder()
             .baseUrl(baseUrl)
             .client(client)
             .addConverterFactory(ApiJson.asConverterFactory("application/json".toMediaType()))
             .build()
+    }
+
+    /** The live order feed's connection: signed in like the rest, but with a read timeout past the
+     * server's 15 s heartbeat instead of the default 10 s, which would cut every quiet stream. A
+     * stream silent for 45 s is dead, and that timeout is how the app finds out. */
+    @Provides
+    @Singleton
+    fun orderStream(session: Session, bare: OkHttpClient, refresher: TokenRefresher): OrderStream {
+        val client = bare.newBuilder()
+            .addInterceptor(BearerInterceptor(session))
+            .authenticator(refresher)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .build()
+        return SseOrderStream(client, BuildConfig.API_URL.toHttpUrl())
     }
 
     @Provides
