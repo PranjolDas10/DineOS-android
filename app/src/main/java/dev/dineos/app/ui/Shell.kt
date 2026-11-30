@@ -32,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -53,6 +54,8 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.dineos.app.R
+import dev.dineos.app.data.Landing
+import dev.dineos.app.data.PushTarget
 import dev.dineos.app.ui.theme.settleIn
 import dev.dineos.app.ui.theme.settleOut
 import kotlinx.serialization.Serializable
@@ -72,7 +75,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object CountRoute
 @Serializable data object WastePhotoRoute
 @Serializable data object OrdersRoute
+// More is a small graph like Scan: the list, and the alerts a notification opens.
+@Serializable data object MoreGraph
 @Serializable data object MoreRoute
+@Serializable data object AlertsRoute
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
@@ -80,13 +86,23 @@ private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:D
     Scan(ScanGraph, R.string.tab_scan, R.drawable.lucide_scan_line),
     Count(CountGraph, R.string.tab_count, R.drawable.lucide_package),
     Orders(OrdersRoute, R.string.tab_orders, R.drawable.lucide_receipt_text),
-    More(MoreRoute, R.string.tab_more, R.drawable.lucide_menu),
+    More(MoreGraph, R.string.tab_more, R.drawable.lucide_menu),
 }
 
 /** The signed-in app: a bottom bar over five tabs. Back from any tab returns to Today, and Back
  * on Today leaves the app, which the system previews with the predictive-back animation. */
 @Composable
-fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewModel, receipts: ReceiptsViewModel, review: ReviewViewModel) {
+fun AppShell(
+    today: TodayViewModel,
+    count: CountViewModel,
+    orders: OrdersViewModel,
+    receipts: ReceiptsViewModel,
+    review: ReviewViewModel,
+    alerts: AlertsViewModel,
+    // Where a tapped notification asked to go; [onTargetHandled] clears it once we have.
+    pushTarget: PushTarget? = null,
+    onTargetHandled: () -> Unit = {},
+) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val enter = settleIn()
@@ -105,6 +121,18 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    // A notification tap: the target's tab, or the alerts list over More. Runs after the NavHost
+    // below is composed, so a cold start from a notification has a graph to navigate in.
+    LaunchedEffect(pushTarget) {
+        when (pushTarget?.landing) {
+            null -> return@LaunchedEffect
+            Landing.Today -> openTab(Tab.Today)
+            Landing.LowStock -> { count.filter(StockFilter.Reorder); openTab(Tab.Count) }
+            Landing.Alerts -> { openTab(Tab.More); nav.navigate(AlertsRoute) { launchSingleTop = true } }
+        }
+        onTargetHandled()
     }
 
     Scaffold(
@@ -179,7 +207,10 @@ fun AppShell(today: TodayViewModel, count: CountViewModel, orders: OrdersViewMod
                 }
             }
             composable<OrdersRoute> { OrdersScreen(orders) }
-            composable<MoreRoute> { MoreScreen(today) }
+            navigation<MoreGraph>(startDestination = MoreRoute) {
+                composable<MoreRoute> { MoreScreen(today, onAlerts = { nav.navigate(AlertsRoute) }) }
+                composable<AlertsRoute> { AlertsScreen(alerts, onBack = { nav.popBackStack() }) }
+            }
         }
     }
 }
@@ -193,7 +224,7 @@ private fun TabScreen(@StringRes title: Int, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MoreScreen(vm: TodayViewModel) {
+private fun MoreScreen(vm: TodayViewModel, onAlerts: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Saved: a rotation must not silently close the dialog asking about unsent check-offs.
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +232,7 @@ private fun MoreScreen(vm: TodayViewModel) {
 
     TabScreen(R.string.tab_more) {
         Column {
+            MoreRow(R.drawable.lucide_bell, stringResource(R.string.more_alerts), onClick = onAlerts)
             MoreRow(R.drawable.lucide_refresh_cw, stringResource(R.string.more_sync)) {
                 Status(syncIcon, syncText, syncColor)
             }

@@ -5,6 +5,7 @@ import dev.dineos.api.InventoryApi
 import dev.dineos.api.model.BaseUnit
 import dev.dineos.api.model.StockLevelOut
 import dev.dineos.api.model.UploadUrlOut
+import dev.dineos.app.data.SignOutGate
 import dev.dineos.app.data.CountsBody
 import dev.dineos.app.data.PendingCount
 import dev.dineos.app.data.PendingWaste
@@ -262,7 +263,7 @@ class CountViewModelTest {
 
     @Test
     fun `a count typed in kilos is queued in grams and the sheet closes at once`() = runTest {
-        val vm = CountViewModel(repository, session)
+        val vm = CountViewModel(repository, session, SignOutGate())
         vm.ui.test {
             skipItems(1)
             vm.openCount("paneer")
@@ -277,7 +278,7 @@ class CountViewModelTest {
     @Test
     fun `an entry saved without its photo says so`() = runTest {
         coEvery { repository.logWaste(any(), any(), any(), any(), match { it != null }) } throws IOException("disk full")
-        val vm = CountViewModel(repository, session)
+        val vm = CountViewModel(repository, session, SignOutGate())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.ui.collect { } } // the screen watching: the items only flow then
         val photo = java.io.File.createTempFile("waste", ".jpg")
         vm.photoDropped.test {
@@ -293,7 +294,7 @@ class CountViewModelTest {
 
     @Test
     fun `a waste entry half typed is gone when the next person signs in`() = runTest {
-        val vm = CountViewModel(repository, session)
+        val vm = CountViewModel(repository, session, SignOutGate())
         session.set(Tokens("a", "r"))
         vm.ui.test {
             skipItems(1)
@@ -311,13 +312,13 @@ class CountViewModelTest {
 
     @Test
     fun `the chip says offline with what is waiting`() = runTest {
-        val vm = CountViewModel(repository, session)
+        val vm = CountViewModel(repository, session, SignOutGate())
         assertEquals(SyncState.Offline(2), vm.ui.first { !it.items.isEmpty() }.sync)
     }
 
     @Test
     fun `waste that isn't ready is never queued`() = runTest {
-        val vm = CountViewModel(repository, session)
+        val vm = CountViewModel(repository, session, SignOutGate())
         vm.ui.test {
             skipItems(1)
             vm.openWaste("paneer")

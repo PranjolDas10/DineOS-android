@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Android 13+: asked for at runtime, once the owner is signed in and has seen what the alerts are for. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Not required: a phone without a camera still picks invoice photos from the gallery. -->
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
@@ -20,12 +22,27 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Receives FCM messages and token changes. Does nothing in a build without google-services.json:
+             Firebase never starts, so nothing is ever delivered to it. -->
+        <service
+            android:name=".push.DineOsMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- Where FCM puts a notification whose channel this version doesn't know. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="alerts" />
 
         <!-- WorkManager is configured in DineOsApp (it needs Hilt's worker factory), so its
              automatic start-up is switched off. -->

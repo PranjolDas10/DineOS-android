@@ -6,8 +6,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.api.model.OrderItemOut
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.data.OrdersRepository
+import dev.dineos.app.data.SignOutGate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,7 +68,7 @@ data class OpenOrder(val order: OrderRow, val items: List<OrderItemOut>? = null,
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class OrdersViewModel @Inject constructor(private val repository: OrdersRepository, private val clock: Clock) : ViewModel() {
+class OrdersViewModel @Inject constructor(private val repository: OrdersRepository, private val clock: Clock, gate: SignOutGate) : ViewModel() {
     private val day = MutableStateFlow(LocalDate.now(clock))
     private val channel = MutableStateFlow<String?>(null)
     private val refreshing = MutableStateFlow(true)
@@ -85,6 +87,11 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrdersUi(day.value, day.value))
 
     private var loading: Job? = null
+
+    // Sign-out waits for this: a load still in flight would refill the cache it just wiped.
+    private val unhook = gate.beforeWipe { loading?.cancelAndJoin() }
+
+    override fun onCleared() = unhook()
 
     /** A newer load cancels the one in flight: tapping back three days must not let a slow
      * reply for an earlier day land last and replace the cache (and the offline flag). */

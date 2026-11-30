@@ -49,6 +49,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import dev.dineos.app.push.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -210,6 +217,10 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
     LaunchedEffect(Unit) { vm.refresh() }
     val snackbar = remember { SnackbarHostState() }
     PhotoDroppedNote(vm.photoDropped, snackbar)
+    val context = LocalContext.current
+    var askAlerts by remember { mutableStateOf(Notifications.shouldAsk(context)) }
+    // Granted or refused, the question is answered: both close the prompt for good.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Notifications.markAsked(context); askAlerts = false }
 
     Scaffold(
         topBar = {
@@ -226,6 +237,11 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
                 // lines, which pushes anything below it off the first screen, and an alert nobody
                 // sees isn't one. Shifts are reference, so they follow the checklist.
                 lowStockCard(ui.lowStock, onLowStock)
+                notifyPrompt(
+                    show = askAlerts && ui.runs.isNotEmpty(),
+                    onYes = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    onNo = { Notifications.markAsked(context); askAlerts = false },
+                )
                 if (ui.runs.isEmpty() && !ui.refreshing) {
                     item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

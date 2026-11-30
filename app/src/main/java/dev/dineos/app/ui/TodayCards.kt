@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,32 @@ private fun LowStockRow(items: List<StockItem>, onOpen: () -> Unit) {
         Icon(painterResource(R.drawable.lucide_chevron_right), contentDescription = null, tint = tokens.fgMuted)
     }
     HorizontalDivider()
+}
+
+/** Asks to turn on alerts, in the app, before Android's own dialog: the system dialog appears
+ * once the owner has said yes here, with the reason already on screen. Only offered when there is
+ * a checklist to be alerted about. */
+internal fun LazyListScope.notifyPrompt(show: Boolean, onYes: () -> Unit, onNo: () -> Unit) {
+    if (!show) return
+    item(key = "notify-prompt") {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Icon(painterResource(R.drawable.lucide_bell), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.notify_prompt_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.notify_prompt_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton(stringResource(R.string.notify_prompt_no), onNo, Modifier.weight(1f))
+                Button(onClick = onYes, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(stringResource(R.string.notify_prompt_yes)) }
+            }
+        }
+        HorizontalDivider()
+    }
 }
 
 /** Who works today and when, in the restaurant's zone. When [loaded] is false (still fetching,

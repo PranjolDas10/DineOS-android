@@ -4,14 +4,39 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
+import dev.dineos.app.data.PushRegistrar
+import dev.dineos.app.data.Session
+import dev.dineos.app.push.Notifications
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
 class DineOsApp : Application(), Configuration.Provider {
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var session: Session
+    @Inject lateinit var push: PushRegistrar
 
     // WorkManager builds workers by reflection unless told otherwise; this factory lets
     // SyncWorker have its repository injected.
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
+
+    override fun onCreate() {
+        super.onCreate()
+        Notifications.createChannels(this)
+        // Register this phone for push each time the process starts signed in, and each time
+        // someone signs in (the flow changes from signed out to signed in). Once per process,
+        // not per activity, so a rotation doesn't repeat it. A rotated FCM token is handled by
+        // the messaging service.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            session.ensureLoaded()
+            session.tokens.map { it != null }.distinctUntilChanged().filter { it }.collect { push.register() }
+        }
+    }
 }

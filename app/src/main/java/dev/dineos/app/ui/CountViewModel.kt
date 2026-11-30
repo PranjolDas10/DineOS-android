@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.app.data.Session
+import dev.dineos.app.data.SignOutGate
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,7 +100,7 @@ data class CountUi(
 }
 
 @HiltViewModel
-class CountViewModel @Inject constructor(private val repository: StockRepository, session: Session) : ViewModel() {
+class CountViewModel @Inject constructor(private val repository: StockRepository, session: Session, gate: SignOutGate) : ViewModel() {
     private data class Local(val filter: StockFilter = StockFilter.All, val refreshing: Boolean = true, val sheet: CountSheet? = null)
 
     private val local = MutableStateFlow(Local())
@@ -122,11 +125,21 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
         local.value = Local()
     }
 
+    private var refreshJob: Job? = null
+
+    // Sign-out waits for this: a refresh still in flight would refill the cache it just wiped.
+    private val unhook = gate.beforeWipe { refreshJob?.cancelAndJoin() }
+
+    override fun onCleared() = unhook()
+
     fun refresh() {
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             local.update { it.copy(refreshing = true) }
-            repository.sync()
-            local.update { it.copy(refreshing = false) }
+            try {
+                repository.sync()
+            } finally {
+                local.update { it.copy(refreshing = false) }
+            }
         }
     }
 
