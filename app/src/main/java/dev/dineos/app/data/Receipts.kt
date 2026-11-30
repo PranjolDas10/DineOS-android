@@ -148,6 +148,14 @@ class ReceiptsRepository @Inject constructor(
 
     suspend fun queued(): Int = dao.list().size
 
+    /** Deletes photos a crash left behind: saved but never queued, sent but never deleted, or
+     * half written. Only files last written before [before], the moment this process started,
+     * so a photo being saved right now is never mistaken for one. */
+    suspend fun dropOrphans(before: Long) {
+        val queued = dao.list().map { photo(it.id).name }.toSet()
+        photos.listFiles().orEmpty().filter { it.name !in queued && it.lastModified() < before }.forEach { it.delete() }
+    }
+
     /** Saves an upright, size-capped JPEG copy of the photo, queues it, and returns at once.
      * The source (a camera file or a gallery pick) can go away afterwards. */
     suspend fun add(open: () -> InputStream) {

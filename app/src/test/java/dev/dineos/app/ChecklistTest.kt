@@ -5,6 +5,7 @@ import dev.dineos.api.model.PhotoIn
 import dev.dineos.api.model.RunOut
 import dev.dineos.api.model.Today
 import dev.dineos.api.model.UploadUrlOut
+import dev.dineos.app.data.AppPrefs
 import dev.dineos.app.data.ChecklistDao
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
@@ -128,7 +129,7 @@ class CheckPhotoSyncTest {
     @After
     fun stop() = storage.close()
 
-    private fun repository() = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
+    private fun repository() = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root, mockk(relaxed = true))
 
     @Test
     fun `a photo the server refuses is kept as refused, named by its checklist line, and its file goes`() = runTest {
@@ -207,7 +208,9 @@ class CheckBatchTest {
         folder.newFile("${ops[1].id}.jpg")
         folder.newFile("${ops[0].id}.jpg")
 
-        assertTrue(ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root).sync())
+        val prefs = mockk<AppPrefs>(relaxed = true)
+        assertTrue(ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root, prefs).sync())
+        coVerify { prefs.setLastSync(any()) } // a refusal settles the queue: the sync succeeded
 
         // The batch, then each op once.
         coVerify(exactly = 4) { api.recordChecks(any(), any()) }
@@ -225,10 +228,12 @@ class CheckBatchTest {
     fun `a failure that isn't a refusal keeps every check queued`() = runTest {
         coEvery { api.recordChecks(any(), any()) } returns Response.error(500, "".toResponseBody())
 
-        val repo = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
+        val prefs = mockk<AppPrefs>(relaxed = true)
+        val repo = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root, prefs)
 
         assertFalse(repo.sync())
         assertTrue(repo.offline.value)
         coVerify(exactly = 0) { dao.delete(any()) }
+        coVerify(exactly = 0) { prefs.setLastSync(any()) }
     }
 }

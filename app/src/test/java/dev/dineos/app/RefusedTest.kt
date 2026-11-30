@@ -112,7 +112,7 @@ class RefusedStockTest {
 
     private fun repository() = StockRepository(
         api, write, dao, mockk { every { edits() } returns flowOf(emptyList()) },
-        mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root,
+        mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root, mockk(relaxed = true),
     )
 
     @Test
@@ -175,7 +175,7 @@ class StaffRecordsTest {
         val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(ApiJson.asConverterFactory("application/json".toMediaType())).build().create(RecordApi::class.java)
         val accounts = mockk<AccountRepository>()
         coEvery { accounts.role() } answers { role.value }
-        repo = EditRepository(api, dao, mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), accounts)
+        repo = EditRepository(api, dao, mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), accounts, mockk(relaxed = true))
         backend.records["ingredients/i1"] = FakeBackend.Rec(3, mapOf("par_level" to "5000.000", "reorder_point" to "1000.000"))
         backend.records["suppliers/s1"] = FakeBackend.Rec(1, mapOf("name" to "Fresh Farms", "phone" to "555-0101"))
     }

@@ -96,6 +96,12 @@ import kotlinx.serialization.Serializable
 // kind is a RecordKind name: routes carry plain strings.
 @Serializable data class EditRecordRoute(val kind: String, val id: String)
 
+/** The screens only owners and managers are offered. */
+private val ManagerRoutes = listOf(
+    OrdersRoute::class, ReceiptsRoute::class, ReviewRoute::class, ScheduleRoute::class,
+    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, EditRecordRoute::class,
+)
+
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
 private enum class Tab(val kind: TabKind, val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     Today(TabKind.Today, TodayGraph, R.string.tab_today, R.drawable.lucide_list_checks),
@@ -161,6 +167,17 @@ fun AppShell(
             Landing.PriceAlerts -> { openTab(Tab.More); nav.navigate(if (known?.role.manages) PriceAlertsRoute else AlertsRoute) { launchSingleTop = true } }
         }
         onTargetHandled()
+    }
+
+    // A role demoted to staff while one of these is open: the server now refuses it, so leave.
+    // Only once the account is known; unknown counts as staff, and an owner must not be bounced.
+    LaunchedEffect(moreUi.account, entry) {
+        val here = entry?.destination ?: return@LaunchedEffect
+        if (moreUi.account == null || role.manages || ManagerRoutes.none { here.hasRoute(it) }) return@LaunchedEffect
+        nav.navigate(TodayGraph) {
+            popUpTo(nav.graph.findStartDestination().id)
+            launchSingleTop = true
+        }
     }
 
     val conflicts by edits.conflicts.collectAsStateWithLifecycle()

@@ -157,7 +157,7 @@ class StockSyncTest {
     @After
     fun stop() = storage.close()
 
-    private fun repository() = StockRepository(api, write, dao, mockk<EditDao> { every { edits() } returns flowOf(emptyList()) }, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
+    private fun repository() = StockRepository(api, write, dao, mockk<EditDao> { every { edits() } returns flowOf(emptyList()) }, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root, mockk(relaxed = true))
 
     private fun ok() = Response.success(Unit)
     private fun error(code: Int) = Response.error<Unit>(code, "".toResponseBody())

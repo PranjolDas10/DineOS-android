@@ -133,7 +133,7 @@ class EditRepositoryTest {
         server.dispatcher = backend
         server.start()
         val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(ApiJson.asConverterFactory("application/json".toMediaType())).build().create(RecordApi::class.java)
-        repo = EditRepository(api, dao, mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), accounts)
+        repo = EditRepository(api, dao, mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), accounts, mockk(relaxed = true))
         backend.records[key] = FakeBackend.Rec(3, mapOf("par_level" to "5000.000", "reorder_point" to "1000.000"))
     }
 

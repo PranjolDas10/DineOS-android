@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.api.model.OrderItemOut
+import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.LiveState
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.data.OrdersRepository
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +27,7 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 /** The chips always offered, in this order, so the row doesn't reshuffle from day to day. A
@@ -43,13 +46,14 @@ data class OrdersUi(
     val refreshing: Boolean = true,
     val offline: Boolean = false,
     val live: LiveState? = null, // null: not streaming (another day, or the screen is out of sight)
+    val zone: ZoneId = ZoneId.systemDefault(), // the restaurant's: order times are read in it
 ) {
     val isToday get() = day == today
 }
 
 /** The feed as the screen shows it. A cancelled order stays in the list, marked, but earned
  * nothing, so it is left out of the count and the total (the web Orders page does the same). */
-fun ordersUi(rows: List<OrderRow>, day: LocalDate, today: LocalDate, channel: String?, refreshing: Boolean, offline: Boolean, live: LiveState? = null): OrdersUi {
+fun ordersUi(rows: List<OrderRow>, day: LocalDate, today: LocalDate, channel: String?, refreshing: Boolean, offline: Boolean, live: LiveState? = null, zone: ZoneId = ZoneId.systemDefault()): OrdersUi {
     val shown = if (channel == null) rows else rows.filter { it.channel == channel }
     val kept = shown.filterNot { it.cancelled }
     return OrdersUi(
@@ -64,6 +68,7 @@ fun ordersUi(rows: List<OrderRow>, day: LocalDate, today: LocalDate, channel: St
         refreshing = refreshing,
         offline = offline,
         live = live,
+        zone = zone,
     )
 }
 
@@ -73,8 +78,18 @@ data class OpenOrder(val order: OrderRow, val items: List<OrderItemOut>? = null,
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class OrdersViewModel @Inject constructor(private val repository: OrdersRepository, private val clock: Clock, gate: SignOutGate) : ViewModel() {
-    private val day = MutableStateFlow(LocalDate.now(clock))
+class OrdersViewModel @Inject constructor(
+    private val repository: OrdersRepository,
+    accounts: AccountRepository,
+    private val clock: Clock,
+    gate: SignOutGate,
+) : ViewModel() {
+    // "Today" and a day's midnight to midnight are the restaurant's (from /auth/me), wherever the
+    // phone is; the phone's own zone until the account is known.
+    private var zone: ZoneId = clock.zone
+    private fun today() = LocalDate.now(clock.withZone(zone))
+
+    private val day = MutableStateFlow(today())
     private val channel = MutableStateFlow<String?>(null)
     private val refreshing = MutableStateFlow(true)
     private val offline = MutableStateFlow(false)
@@ -89,7 +104,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
 
     val ui: StateFlow<OrdersUi> =
         combine(rows, channel, refreshing, offline, live) { (d, list), c, busy, off, liveState ->
-            ordersUi(list, d, LocalDate.now(clock), c, busy, off, liveState)
+            ordersUi(list, d, today(), c, busy, off, liveState, zone)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrdersUi(day.value, day.value))
 
     private var loading: Job? = null
@@ -97,12 +112,26 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
     private var streamingDay: LocalDate? = null
     private var visible = false
     private var refused = false // the server said 403: this person's role has no live feed
-    private var lastToday = LocalDate.now(clock)
+    private var lastToday = today()
 
     // Sign-out waits for both: a load or an arriving order would refill the cache it just wiped.
     private val unhook = gate.beforeWipe { loading?.cancelAndJoin(); streaming?.cancelAndJoin() }
 
     override fun onCleared() = unhook()
+
+    init {
+        viewModelScope.launch {
+            accounts.account.map { a -> a?.timezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: clock.zone }.distinctUntilChanged().collect { z ->
+                if (z == zone) return@collect
+                val following = day.value == lastToday
+                zone = z
+                lastToday = today()
+                if (following) day.value = lastToday
+                refresh()
+                syncStream()
+            }
+        }
+    }
 
     /** Sign-out or a restaurant switch: the open order and the channel belong to the old restaurant. */
     fun reset() {
@@ -113,7 +142,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
         refused = false // another restaurant may give this person another role
         _open.value = null
         channel.value = null
-        day.value = LocalDate.now(clock)
+        day.value = today()
         lastToday = day.value
         syncStream() // still on show: follow the new restaurant
     }
@@ -125,7 +154,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
         loading?.cancel()
         loading = viewModelScope.launch {
             refreshing.value = true
-            val loaded = repository.load(d, clock.zone)
+            val loaded = repository.load(d, zone)
             ensureActive() // a load cancelled after it failed must not report its failure
             offline.value = !loaded
             refreshing.value = false
@@ -134,7 +163,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
 
     /** Any day up to today; the future has no orders. */
     fun selectDay(d: LocalDate) {
-        val today = LocalDate.now(clock)
+        val today = today()
         day.value = if (d.isAfter(today)) today else d
         refresh()
         syncStream()
@@ -157,7 +186,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
     /** A phone left on this screen past midnight still says "Today" over yesterday's orders:
      * if the day shown was today when last looked at, follow the calendar. */
     private fun rollOverIfNeeded() {
-        val today = LocalDate.now(clock)
+        val today = today()
         if (today == lastToday) return
         val following = day.value == lastToday
         lastToday = today
@@ -172,7 +201,7 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
      * drop the connection and its resume point), and never retries a 403. */
     private fun syncStream() {
         val d = day.value
-        val wanted = visible && !refused && d == LocalDate.now(clock)
+        val wanted = visible && !refused && d == today()
         if (wanted && streaming?.isActive == true && streamingDay == d) return
         streaming?.cancel()
         streaming = null
@@ -183,12 +212,12 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
         streaming = viewModelScope.launch {
             // Past midnight the stream's day is yesterday: move on to the new one.
             launch {
-                delay(Duration.between(clock.instant(), d.plusDays(1).atStartOfDay(clock.zone).toInstant()).toMillis())
+                delay(Duration.between(clock.instant(), d.plusDays(1).atStartOfDay(zone).toInstant()).toMillis())
                 rollOverIfNeeded()
                 refresh()
                 syncStream()
             }
-            repository.live(d, clock.zone).collect {
+            repository.live(d, zone).collect {
                 live.value = it
                 if (it == LiveState.Off) refused = true
             }
@@ -199,12 +228,14 @@ class OrdersViewModel @Inject constructor(private val repository: OrdersReposito
         channel.value = c
     }
 
+    /** The lines kept from an earlier look show at once, then the server's replace them. Only
+     * the open order is updated: a slow reply must not land in another. */
     fun openOrder(row: OrderRow) {
         _open.value = OpenOrder(row)
         viewModelScope.launch {
-            val detail = repository.detail(row.id)
-            // Only if this order is still the open one: a slow reply must not land in another.
-            _open.update { if (it?.order?.id == row.id) it.copy(items = detail?.items, failed = detail == null) else it }
+            repository.cachedLines(row.id)?.let { kept -> _open.update { if (it?.order?.id == row.id) it.copy(items = kept) else it } }
+            val fresh = repository.detail(row.id)?.items
+            _open.update { if (it?.order?.id == row.id) it.copy(items = fresh ?: it.items, failed = fresh == null && it.items == null) else it }
         }
     }
 

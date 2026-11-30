@@ -25,6 +25,7 @@ import dev.dineos.app.data.AddUploads
 import dev.dineos.app.data.ConfirmApi
 import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
+import dev.dineos.app.data.AddOrderItems
 import dev.dineos.app.data.AddShifts
 import dev.dineos.app.data.AddStock
 import dev.dineos.app.data.AddEdits
@@ -199,7 +200,7 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts, AddEdits, AddRefused).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts, AddEdits, AddRefused, AddOrderItems).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()

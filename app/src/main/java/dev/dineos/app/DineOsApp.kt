@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.PushRegistrar
+import dev.dineos.app.data.ReceiptsRepository
 import dev.dineos.app.data.Session
 import dev.dineos.app.push.Notifications
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ class DineOsApp : Application(), Configuration.Provider {
     @Inject lateinit var session: Session
     @Inject lateinit var push: PushRegistrar
     @Inject lateinit var accounts: AccountRepository
+    @Inject lateinit var receipts: ReceiptsRepository
 
     // WorkManager builds workers by reflection unless told otherwise; this factory lets
     // SyncWorker have its repository injected.
@@ -32,6 +34,12 @@ class DineOsApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
+        // Camera captures belong to the screen that took them; none outlives its process.
+        val started = System.currentTimeMillis()
+        CoroutineScope(Dispatchers.IO).launch {
+            receipts.dropOrphans(started)
+            cacheDir.listFiles { f -> f.name.startsWith("capture-") && f.lastModified() < started }?.forEach { it.delete() }
+        }
         // Register this phone for push each time the process starts signed in, and each time
         // someone signs in (the flow changes from signed out to signed in). Once per process,
         // not per activity, so a rotation doesn't repeat it. A rotated FCM token is handled by

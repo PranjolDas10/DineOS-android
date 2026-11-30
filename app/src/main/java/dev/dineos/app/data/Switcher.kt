@@ -1,6 +1,7 @@
 package dev.dineos.app.data
 
 import dev.dineos.api.AuthApi
+import dev.dineos.api.model.RefreshIn
 import dev.dineos.api.model.SwitchIn
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
@@ -8,6 +9,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,6 +21,8 @@ sealed interface SwitchResult {
     data class Unsent(val count: Int) : SwitchResult
     data object Offline : SwitchResult
     data object Refused : SwitchResult
+    /** The switch went through but its reply was lost: the phone was signed out. */
+    data object SignedOut : SwitchResult
 }
 
 /** Moves the signed-in person to another of their restaurants.
@@ -56,7 +61,16 @@ class RestaurantSwitcher @Inject constructor(
         val current = session.tokens.value ?: return SwitchResult.Refused
         val pair = try {
             auth.switch(SwitchIn(refreshToken = current.refresh, tenantId = UUID.fromString(tenantId))).body()
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            if (e !is ConnectException && e !is UnknownHostException && !stillMine(current)) {
+                // The switch reached the server and spent the token, but its reply (the new pair)
+                // was lost. This sign-in is over: end it here rather than on some later 401.
+                withContext(NonCancellable) {
+                    runCatching { local.wipe() }
+                    session.replace(current.refresh, null)
+                }
+                return SwitchResult.SignedOut
+            }
             push.register() // nothing changed: keep alerts coming from the restaurant we're still in
             return SwitchResult.Offline
         } catch (_: SerializationException) {
@@ -79,5 +93,21 @@ class RestaurantSwitcher @Inject constructor(
             push.register()
             SwitchResult.Done
         }
+    }
+
+    /** After a switch whose reply never came: false only when the server says [current]'s refresh
+     * token is spent (a 401), which means the switch went through. A refresh that works means it
+     * didn't, and rotates the pair as any refresh would. No answer at all: assume it didn't, and
+     * the next 401 settles it. */
+    private suspend fun stillMine(current: Tokens): Boolean {
+        val reply = try {
+            auth.refresh(RefreshIn(current.refresh))
+        } catch (_: IOException) {
+            return true
+        } catch (_: SerializationException) {
+            return true
+        }
+        reply.body()?.let { session.replace(current.refresh, Tokens(it.accessToken, it.refreshToken)) }
+        return reply.code() != 401
     }
 }

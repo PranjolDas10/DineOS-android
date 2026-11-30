@@ -328,6 +328,24 @@ class UploadQueueTest {
         assertFalse(repository().upload())
         assertEquals(listOf(PendingUpload(stuck)), dao.rows.value)
     }
+
+    @Test
+    fun `orphans from before this process go, queued and just-saved photos stay`() = runTest {
+        val kept = UUID(7, 6).toString()
+        queue(kept)
+        val orphan = folder.newFile("${UUID(7, 7)}.jpg")
+        val half = folder.newFile("${UUID(7, 8)}.jpg.part")
+        val started = System.currentTimeMillis()
+        listOf(folder.root.resolve("$kept.jpg"), orphan, half).forEach { it.setLastModified(started - 60_000) }
+        val saving = folder.newFile("${UUID(7, 9)}.jpg").apply { setLastModified(started + 1_000) }
+
+        repository().dropOrphans(started)
+
+        assertTrue(folder.root.resolve("$kept.jpg").exists())
+        assertFalse(orphan.exists())
+        assertFalse(half.exists())
+        assertTrue(saving.exists())
+    }
 }
 
 private class FakeUploadDao : UploadDao {

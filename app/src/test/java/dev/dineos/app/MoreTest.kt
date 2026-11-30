@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import app.cash.turbine.test
 import dev.dineos.api.AuthApi
+import dev.dineos.api.model.RefreshIn
 import dev.dineos.api.model.SwitchIn
 import dev.dineos.api.model.TokenPair
 import dev.dineos.app.data.Account
@@ -49,7 +50,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
-import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -220,11 +222,12 @@ class SwitcherTest {
     fun `no network keeps the old restaurant, its data and its alerts`() = runTest {
         session.ensureLoaded()
         happyPath()
-        coEvery { auth.switch(any()) } throws IOException()
+        coEvery { auth.switch(any()) } throws ConnectException()
 
         assertEquals(SwitchResult.Offline, switcher.switchTo(tenant.toString()))
 
         coVerify(exactly = 0) { local.wipe() }
+        coVerify(exactly = 0) { auth.refresh(any()) } // never sent: nothing to check
         // Unregistered before the call, so registered again: this phone still belongs there.
         coVerifyOrder {
             push.unregister()
@@ -232,6 +235,34 @@ class SwitcherTest {
             push.register(any())
         }
         assertEquals(Tokens("old-access", "old-refresh"), session.tokens.value)
+    }
+
+    @Test
+    fun `a reply lost after the server spent the token signs out instead of claiming offline`() = runTest {
+        session.ensureLoaded()
+        happyPath()
+        coEvery { auth.switch(any()) } throws SocketTimeoutException()
+        coEvery { auth.refresh(any()) } returns Response.error(401, "".toResponseBody(null))
+
+        assertEquals(SwitchResult.SignedOut, switcher.switchTo(tenant.toString()))
+
+        coVerify { auth.refresh(RefreshIn("old-refresh")) }
+        coVerify { local.wipe() }
+        assertEquals(null, session.tokens.value)
+    }
+
+    @Test
+    fun `a reply lost before the server acted keeps the session, rotated by the check`() = runTest {
+        session.ensureLoaded()
+        happyPath()
+        coEvery { auth.switch(any()) } throws SocketTimeoutException()
+        coEvery { auth.refresh(any()) } returns Response.success(TokenPair("probe-access", "probe-refresh", "bearer", 900))
+
+        assertEquals(SwitchResult.Offline, switcher.switchTo(tenant.toString()))
+
+        coVerify(exactly = 0) { local.wipe() }
+        coVerify { push.register(any()) }
+        assertEquals(Tokens("probe-access", "probe-refresh"), session.tokens.value)
     }
 
     @Test

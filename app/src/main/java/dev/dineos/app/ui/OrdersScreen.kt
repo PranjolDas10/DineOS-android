@@ -83,7 +83,7 @@ private val Dollars = NumberFormat.getCurrencyInstance(Locale.US)
 /** Cents to "$1,234.50". Integer cents all the way here: no float ever touches money. */
 fun money(cents: Long): String = Dollars.format(BigDecimal.valueOf(cents, 2))
 
-private fun placedAt(row: OrderRow) = Time.format(Instant.ofEpochMilli(row.placedAt).atZone(ZoneId.systemDefault()))
+private fun placedAt(row: OrderRow, zone: ZoneId) = Time.format(Instant.ofEpochMilli(row.placedAt).atZone(zone))
 
 @Composable
 private fun channelName(channel: String): String = when (channel) {
@@ -151,13 +151,13 @@ fun OrdersScreen(vm: OrdersViewModel) {
                         )
                     }
                 }
-                items(ui.orders, key = { it.id }) { row -> OrderLine(row, onOpen = { vm.openOrder(row) }) }
+                items(ui.orders, key = { it.id }) { row -> OrderLine(row, ui.zone, onOpen = { vm.openOrder(row) }) }
             }
         }
     }
 
     if (picking) DayPicker(ui, onPick = { picking = false; vm.selectDay(it) }, onDismiss = { picking = false })
-    open?.let { OrderSheet(it, onDismiss = vm::closeOrder) }
+    open?.let { OrderSheet(it, ui.zone, onDismiss = vm::closeOrder) }
 }
 
 /** "Today", then "186 orders" and the day's money: the line the owner opens the tab for. */
@@ -234,7 +234,7 @@ private fun Chips(ui: OrdersUi, onSelect: (String?) -> Unit) {
 
 /** The whole row opens the order: 64dp tall, edge to edge, for a thumb. */
 @Composable
-private fun OrderLine(row: OrderRow, onOpen: () -> Unit) {
+private fun OrderLine(row: OrderRow, zone: ZoneId, onOpen: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier
@@ -251,7 +251,7 @@ private fun OrderLine(row: OrderRow, onOpen: () -> Unit) {
                 if (row.cancelled) CancelledBadge()
             }
             Text(
-                stringResource(R.string.orders_line_meta, placedAt(row), row.externalId),
+                stringResource(R.string.orders_line_meta, placedAt(row, zone), row.externalId),
                 style = MaterialTheme.typography.bodyMedium,
                 color = muted,
                 maxLines = 1,
@@ -311,7 +311,7 @@ private fun DayPicker(ui: OrdersUi, onPick: (LocalDate) -> Unit, onDismiss: () -
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OrderSheet(open: OpenOrder, onDismiss: () -> Unit) {
+private fun OrderSheet(open: OpenOrder, zone: ZoneId, onDismiss: () -> Unit) {
     val order = open.order
     val tokens = LocalTokens.current
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
@@ -322,7 +322,7 @@ private fun OrderSheet(open: OpenOrder, onDismiss: () -> Unit) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(channelName(order.channel), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                Text(stringResource(R.string.orders_line_meta, placedAt(order), order.externalId), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.orders_line_meta, placedAt(order, zone), order.externalId), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (order.cancelled) Status(lucide(R.drawable.lucide_ban), stringResource(R.string.orders_cancelled_detail), MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
