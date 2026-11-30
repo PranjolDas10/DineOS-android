@@ -115,6 +115,8 @@ class SignOutOrderTest {
         )
 
         vm.signOut()
+        // The wipe runs on Dispatchers.IO, so sign-out finishes a moment after the call returns.
+        coVerify(timeout = 5_000) { session.set(null) }
 
         coVerifyOrder {
             gate.stopRefreshes()
