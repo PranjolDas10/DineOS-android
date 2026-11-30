@@ -24,6 +24,7 @@ import dev.dineos.app.data.manages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -226,6 +227,12 @@ class MoreViewModel @Inject constructor(
 
     fun refreshAccount() {
         viewModelScope.launch { accounts.refresh() }
+    }
+
+    /** With no account (a fetch failed on a weak signal) the role is unknown and the UI shows the
+     * staff version; keeps asking until it is known. Cancelled by its caller once it is. */
+    suspend fun fetchAccountUntilKnown() {
+        while (!accounts.refresh()) delay(10_000)
     }
 
     fun setTheme(mode: ThemeMode) {

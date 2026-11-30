@@ -2,7 +2,10 @@ package dev.dineos.app.data
 
 import dev.dineos.api.AuthApi
 import dev.dineos.api.model.SwitchIn
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.UUID
@@ -38,7 +41,7 @@ class RestaurantSwitcher @Inject constructor(
     private val accounts: AccountRepository,
 ) {
     suspend fun switchTo(tenantId: String): SwitchResult {
-        val current = session.tokens.value ?: return SwitchResult.Refused
+        if (session.tokens.value == null) return SwitchResult.Refused
         // A refresh still in flight would refill the caches about to be wiped.
         gate.stopRefreshes()
         monitor.syncNow()
@@ -47,21 +50,34 @@ class RestaurantSwitcher @Inject constructor(
 
         // While the old access token still works: the server forgets the device by restaurant.
         withTimeoutOrNull(5_000) { push.unregister() }
+        // Read now, not at the top: the drain and the unregister above are API calls, and a 401 in
+        // one of them rotates the refresh token. Sending the old one would replay a spent token,
+        // which the server treats as theft and answers by ending the whole session.
+        val current = session.tokens.value ?: return SwitchResult.Refused
         val pair = try {
             auth.switch(SwitchIn(refreshToken = current.refresh, tenantId = UUID.fromString(tenantId))).body()
         } catch (_: IOException) {
             push.register() // nothing changed: keep alerts coming from the restaurant we're still in
             return SwitchResult.Offline
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
         }
         if (pair == null) {
             push.register()
             return SwitchResult.Refused
         }
-        // The old refresh token is spent from here on, so the new pair is saved right after the wipe.
-        local.wipe()
-        if (!session.replace(current.refresh, Tokens(pair.accessToken, pair.refreshToken))) return SwitchResult.Refused
-        accounts.refresh()
-        push.register()
-        return SwitchResult.Done
+        // The old refresh token is spent from here on. Leaving now (the screen closing, a failed
+        // wipe) would strand the phone on a dead token, so the rest cannot be cancelled and a wipe
+        // that throws must not stop the new pair from being saved.
+        return withContext(NonCancellable) {
+            runCatching { local.wipe() }
+            if (!session.replace(current.refresh, Tokens(pair.accessToken, pair.refreshToken))) return@withContext SwitchResult.Refused
+            // /me gives the role the whole UI is gated on; a weak signal gets a second try.
+            if (!accounts.refresh()) accounts.refresh()
+            push.register()
+            SwitchResult.Done
+        }
     }
 }

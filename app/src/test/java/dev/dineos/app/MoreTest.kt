@@ -191,6 +191,19 @@ class SwitcherTest {
     }
 
     @Test
+    fun `a refresh during the drain is not replayed, the switch sends the current token`() = runTest {
+        session.ensureLoaded()
+        happyPath()
+        // A 401 in the drain made the refresher rotate the pair.
+        coEvery { monitor.syncNow() } coAnswers { session.set(Tokens("rotated-access", "rotated-refresh")); true }
+
+        assertEquals(SwitchResult.Done, switcher.switchTo(tenant.toString()))
+
+        coVerify { auth.switch(SwitchIn("rotated-refresh", tenant)) }
+        assertEquals(Tokens("new-access", "new-refresh"), session.tokens.value)
+    }
+
+    @Test
     fun `unsent work blocks the switch and touches nothing`() = runTest {
         session.ensureLoaded()
         happyPath(unsent = 3)

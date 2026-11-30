@@ -37,6 +37,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -109,6 +111,7 @@ fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
     val offline = stringResource(R.string.switch_offline)
     val refused = stringResource(R.string.switch_refused)
     val unsent = ui.unsent?.let { pluralStringResource(R.plurals.switch_unsent, it, it) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(ui.note, ui.unsent) {
         val text = unsent ?: when (ui.note) {
             SwitchNote.Offline -> offline
@@ -116,7 +119,9 @@ fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
             null -> return@LaunchedEffect
         }
         vm.noteShown()
-        snackbar.showSnackbar(text)
+        // Its own scope: noteShown() changes this effect's keys, which cancels the effect, and a
+        // snackbar shown from inside it would vanish a frame after it appeared.
+        scope.launch { snackbar.showSnackbar(text) }
     }
 
     Scaffold(

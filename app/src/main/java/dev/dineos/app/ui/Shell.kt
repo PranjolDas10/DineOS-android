@@ -57,6 +57,8 @@ import dev.dineos.app.R
 import dev.dineos.app.data.Landing
 import dev.dineos.app.data.PushTarget
 import dev.dineos.app.data.manages
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.dineos.app.ui.theme.settleIn
 import dev.dineos.app.ui.theme.settleOut
 import kotlinx.serialization.Serializable
@@ -141,13 +143,16 @@ fun AppShell(
     // A notification tap: the target's tab, or the alerts list over More. Runs after the NavHost
     // below is composed, so a cold start from a notification has a graph to navigate in.
     LaunchedEffect(pushTarget) {
-        when (pushTarget?.landing) {
-            null -> return@LaunchedEffect
+        if (pushTarget == null) return@LaunchedEffect
+        // A cold start from a tap has no role yet (it is read from the saved account a moment
+        // after the first frame); an owner must not land on the staff version of the target.
+        val known = withTimeoutOrNull(3_000) { more.ui.first { it.account != null } }
+        when (pushTarget.landing) {
             Landing.Today -> openTab(Tab.Today)
             Landing.LowStock -> { count.filter(StockFilter.Reorder); openTab(Tab.Count) }
             Landing.Alerts -> { openTab(Tab.More); nav.navigate(AlertsRoute) { launchSingleTop = true } }
             // Staff don't get price alerts, so the same tap opens the general list for them.
-            Landing.PriceAlerts -> { openTab(Tab.More); nav.navigate(if (role.manages) PriceAlertsRoute else AlertsRoute) { launchSingleTop = true } }
+            Landing.PriceAlerts -> { openTab(Tab.More); nav.navigate(if (known?.role.manages) PriceAlertsRoute else AlertsRoute) { launchSingleTop = true } }
         }
         onTargetHandled()
     }

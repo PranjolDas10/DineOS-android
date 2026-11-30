@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                             receipts.clear()
                             review.close()
                             reference.reset()
+                            orders.reset()
                             pushTarget.value = null // a tap while signed out must not steer the next person
                         }
                         LoginScreen(login)
@@ -104,13 +105,15 @@ class MainActivity : ComponentActivity() {
                         val target by pushTarget.collectAsStateWithLifecycle()
                         // A switch to another restaurant keeps the session, so the sign-out reset
                         // above doesn't run: whatever the screens hold in memory is dropped here.
+                        // No account yet (or wiped by a switch): ask until the server answers.
+                        LaunchedEffect(moreUi.account == null) { if (moreUi.account == null) more.fetchAccountUntilKnown() }
                         var tenant by remember { mutableStateOf<String?>(null) }
                         LaunchedEffect(moreUi.account?.tenantId) {
                             // The wipe empties the cached account before the new one arrives, so a
                             // switch is seen even if the account fetch right after it fails.
                             val now = moreUi.account?.tenantId
                             if (tenant != null && tenant != now) {
-                                receipts.clear(); review.close(); alerts.reset(); count.reset(); reference.reset()
+                                receipts.clear(); review.close(); alerts.reset(); count.reset(); reference.reset(); orders.reset()
                             }
                             tenant = now
                         }
