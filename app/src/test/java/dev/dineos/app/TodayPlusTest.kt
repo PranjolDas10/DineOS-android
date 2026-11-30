@@ -104,7 +104,7 @@ class ScheduleRepositoryTest {
 
     @Test
     fun `asks for the restaurant's day, not the phone's, and names every shift`() = runTest {
-        coEvery { auth.me() } returns Response.success(Me(restaurant = "Curry Original", timezone = NY, currency = "USD", today = "2026-11-29", email = null, userId = UUID.randomUUID(), tenantId = UUID.randomUUID(), role = Me.Role.owner, memberships = emptyList()))
+        coEvery { auth.me() } returns Response.success(Me(restaurant = "Spice Route Kitchen", timezone = NY, currency = "USD", today = "2026-11-29", email = null, userId = UUID.randomUUID(), tenantId = UUID.randomUUID(), role = Me.Role.owner, memberships = emptyList()))
         val start = slot<String>()
         val end = slot<String>()
         coEvery { api.listShifts(capture(start), capture(end)) } returns Response.success(
