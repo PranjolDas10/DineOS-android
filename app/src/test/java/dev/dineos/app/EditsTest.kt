@@ -227,6 +227,15 @@ class EditRepositoryTest {
     }
 
     @Test
+    fun `typing back to the old value while the edit is being sent stays queued`() = runTest {
+        repo.sync()
+        repo.edit(kind, "i1", mapOf("par_level" to "6000", "reorder_point" to "1000"))
+        // The send is out: going back to 5000 must not delete the edit, or the server keeps 6000.
+        dao.applyEdit(kind, "i1", mapOf("par_level" to "5000", "reorder_point" to "1000"), sending = true) { "x" }
+        assertEquals(mapOf("par_level" to "5000"), dao.pendingEdits().single().mineFields)
+    }
+
+    @Test
     fun `the form shows the server copy with my queued edit on top`() = runTest {
         repo.sync()
         repo.record(kind, "i1").test {

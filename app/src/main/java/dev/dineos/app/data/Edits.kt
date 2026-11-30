@@ -187,14 +187,17 @@ abstract class EditDao {
     }
 
     /** Folds [values] (a form's fields) into this record's queued edit, or starts one from the
-     * stored record. A field set back to what the base had is no longer an edit. */
+     * stored record. A field set back to what the base had is no longer an edit, unless the edit
+     * is out being sent ([sending]): the server may take the old value, so going back to the base
+     * is then a change of its own, kept for the next send. */
     @Transaction
-    open suspend fun applyEdit(kind: RecordKind, recordId: String, values: Fields, newId: () -> String): Boolean {
+    open suspend fun applyEdit(kind: RecordKind, recordId: String, values: Fields, sending: Boolean, newId: () -> String): Boolean {
         val queued = editOf(kind.name, recordId)
         val row = record(kind.name, recordId)
         val base = queued?.baseFields ?: row?.values ?: return false
         val typed = values.mapValues { (f, v) -> kind.normalize(f, v) }
-        val mine = (queued?.mineFields.orEmpty() + typed).filter { (f, v) -> v != base[f] }
+        val sent = if (sending) queued?.mineFields.orEmpty().keys else emptySet()
+        val mine = (queued?.mineFields.orEmpty() + typed).filter { (f, v) -> v != base[f] || f in sent }
         when {
             mine.isNotEmpty() -> upsert(
                 queued?.copy(mine = encodeFields(mine))
@@ -204,6 +207,21 @@ abstract class EditDao {
             // In conflict and typed back to the base: keep it, so the merge screen still asks.
             queued != null -> upsert(queued.copy(mine = encodeFields(mine)))
         }
+        return true
+    }
+
+    /** Settles a parked conflict with [choices] (stored values, one per conflicting field): the
+     * edit is rebased onto their version, or deleted when nothing is left to send. In one
+     * transaction, so an edit typed while the merge screen was open is never written over. False
+     * when the conflicts no longer match the choices. */
+    @Transaction
+    open suspend fun resolve(id: String, choices: Fields): Boolean {
+        val edit = edit(id) ?: return false
+        val theirs = edit.theirsFields ?: return false
+        val merge = merge3(edit.baseFields, edit.mineFields, theirs)
+        if (!merge.conflicts.all { it.field in choices }) return false
+        val patch = merge.resolved(choices)
+        if (patch.isEmpty()) delete(id) else upsert(edit.copy(baseVersion = edit.theirsVersion!!, base = encodeFields(theirs), mine = encodeFields(patch), theirsVersion = null, theirs = null))
         return true
     }
 }
@@ -254,6 +272,10 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
     private val lock = Mutex()
     private val _offline = MutableStateFlow(false)
 
+    // The record whose edit is out on the wire ("Kind/id"), so a save made meanwhile keeps a field
+    // typed back to its old value (see EditDao.applyEdit).
+    @Volatile private var sending: String? = null
+
     val edits: Flow<List<PendingEdit>> = dao.edits()
     val conflicts: Flow<List<PendingEdit>> = edits.map { all -> all.filter { it.inConflict } }
     val pendingCount: Flow<Int> = edits.map { it.size }
@@ -280,7 +302,7 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
     /** Queues [values], a form's fields (unchanged ones included; they drop out). False when the
      * phone has never read the record, so there is no version to make the edit against. */
     suspend fun edit(kind: RecordKind, id: String, values: Fields): Boolean {
-        val stored = dao.applyEdit(kind, id, values) { uuid7().toString() }
+        val stored = dao.applyEdit(kind, id, values, sending == "${kind.name}/$id") { uuid7().toString() }
         if (stored) scheduler.request()
         return stored
     }
@@ -289,19 +311,10 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
      * new one). The edit is rebased onto their version and sent. False when the edit changed
      * under the screen (a choice is missing); the screen then shows the new conflicts. */
     suspend fun resolve(editId: String, choices: Fields): Boolean {
-        val edit = dao.edit(editId) ?: return false
-        val theirs = edit.theirsFields ?: return false
-        val kind = RecordKind.valueOf(edit.kind)
-        val merge = merge3(edit.baseFields, edit.mineFields, theirs)
-        if (!merge.conflicts.all { it.field in choices }) return false
-        val patch = merge.resolved(choices.mapValues { (f, v) -> kind.normalize(f, v) })
-        if (patch.isEmpty()) {
-            dao.delete(editId)
-        } else {
-            dao.upsert(edit.copy(baseVersion = edit.theirsVersion!!, base = encodeFields(theirs), mine = encodeFields(patch), theirsVersion = null, theirs = null))
-            scheduler.request()
-        }
-        return true
+        val kind = dao.edit(editId)?.let { RecordKind.valueOf(it.kind) } ?: return false
+        val done = dao.resolve(editId, choices.mapValues { (f, v) -> kind.normalize(f, v) })
+        if (done) scheduler.request()
+        return done
     }
 
     /** Drops my edit: the server's record stands as it is. */
@@ -329,7 +342,17 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
     /** One edit to the server. A 412 rebases it and tries again, a few times: each round means
      * someone else saved in between, and the merge makes progress against their newer copy. */
     private suspend fun push(first: PendingEdit): Boolean {
-        var edit = first
+        sending = "${first.kind}/${first.recordId}"
+        try {
+            return pushOne(first)
+        } finally {
+            sending = null
+        }
+    }
+
+    private suspend fun pushOne(first: PendingEdit): Boolean {
+        // Re-read after marking it as sending: a save in between is in this copy, not lost to it.
+        var edit = dao.edit(first.id)?.takeUnless { it.inConflict } ?: return true
         repeat(3) {
             val kind = RecordKind.valueOf(edit.kind)
             val reply = api.patch(kind.path, edit.recordId, "\"${edit.baseVersion}\"", kind.body(edit.mineFields))

@@ -92,6 +92,12 @@ class MergeTest {
         assertEquals(mapOf("name" to "Fresh Company", "phone" to "2"), merge.resolved(mapOf("name" to "Fresh Company", "phone" to "2")))
     }
 
+    @Test
+    fun `choosing a cleared value sends the clear`() {
+        val merge = merge3(mapOf("phone" to "1"), mine = mapOf("phone" to null), theirs = mapOf("phone" to "3"))
+        assertEquals(mapOf("phone" to null), merge.resolved(mapOf("phone" to null)))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `resolving needs a choice for every conflict`() {
         merge3(base, mapOf("par_level" to "6000"), base + ("par_level" to "7000")).resolved(emptyMap())

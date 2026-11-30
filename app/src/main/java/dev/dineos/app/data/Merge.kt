@@ -16,7 +16,8 @@ data class Merge(val patch: Fields, val conflicts: List<FieldConflict>, val thei
      * the server already has it. */
     fun resolved(choices: Fields): Fields {
         require(conflicts.all { it.field in choices }) { "every conflict needs a choice" }
-        return patch + conflicts.mapNotNull { c -> choices.getValue(c.field).takeIf { it != c.theirs }?.let { c.field to it } }
+        // Not takeIf: a chosen null ("not set") is a value to send, not "no choice".
+        return patch + conflicts.filter { choices.getValue(it.field) != it.theirs }.associate { it.field to choices.getValue(it.field) }
     }
 }
 
