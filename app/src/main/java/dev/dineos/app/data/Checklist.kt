@@ -76,6 +76,10 @@ abstract class ChecklistDao {
     @Query("SELECT * FROM checklist_items ORDER BY dueAt, runId, position")
     abstract fun items(): Flow<List<ItemRow>>
 
+    /** "Closing · Fryer off": what a check-off was about, for the list of refused ops. */
+    @Query("SELECT runName || ' · ' || label FROM checklist_items WHERE runId = :runId AND itemId = :itemId")
+    abstract suspend fun itemName(runId: String, itemId: String): String?
+
     @Query("SELECT COUNT(*) FROM pending_checks")
     abstract fun pendingCount(): Flow<Int>
 
@@ -144,9 +148,9 @@ abstract class ChecklistDao {
     entities = [
         ItemRow::class, PendingCheck::class, OrderRow::class, PendingUpload::class,
         PendingPhoto::class, StockRow::class, PendingCount::class, PendingWaste::class, ShiftRow::class,
-        RecordRow::class, PendingEdit::class,
+        RecordRow::class, PendingEdit::class, RefusedOp::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -156,6 +160,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun stock(): StockDao
     abstract fun shifts(): ShiftDao
     abstract fun edits(): EditDao
+    abstract fun refused(): RefusedDao
 }
 
 private val random = SecureRandom()

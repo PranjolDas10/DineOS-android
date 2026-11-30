@@ -4,7 +4,6 @@ import dev.dineos.api.InventoryApi
 import dev.dineos.api.MenuApi
 import dev.dineos.api.model.DishCost
 import dev.dineos.api.model.MenuItemOut
-import dev.dineos.api.model.SupplierOut
 import dev.dineos.api.model.WasteOut
 import kotlinx.serialization.SerializationException
 import java.io.IOException
@@ -29,17 +28,6 @@ class MoreRepository @Inject constructor(private val menu: MenuApi, private val 
     }
 
     suspend fun dishCost(id: String): DishCost? = safely { menu.getDishCost(UUID.fromString(id)).body() }
-
-    suspend fun suppliers(): List<SupplierOut>? = safely {
-        val out = mutableListOf<SupplierOut>()
-        var cursor: UUID? = null
-        repeat(20) {
-            val page = inventory.listSuppliers(cursor, 200).body() ?: return@safely null
-            out += page.items
-            cursor = page.nextCursor ?: return@safely out
-        }
-        out
-    }
 
     /** Most recent first, the server's order; one page of 100 is the log's first screen. */
     suspend fun waste(): List<WasteOut>? = safely { inventory.listWaste(null, 100).body()?.items }

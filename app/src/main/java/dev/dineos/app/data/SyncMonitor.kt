@@ -21,12 +21,19 @@ class SyncMonitor @Inject constructor(
     private val stock: StockRepository,
     private val receipts: ReceiptsRepository,
     private val edits: EditRepository,
+    private val refusedOps: RefusedOps,
     private val prefs: AppPrefs,
 ) {
     val queues: Flow<Queues> = combine(
         combine(checklist.pendingChecks, checklist.pendingPhotos, stock.pendingCounts, stock.pendingWaste, receipts.pending.map { it.size }) { a, b, c, d, e -> Queues(a, b, c, d, e) },
         edits.pendingCount,
     ) { q, e -> q.copy(edits = e) }
+
+    /** Ops the server turned down for good, newest first: not waiting to be sent, waiting for a
+     * person to read the reason and discard them. */
+    val refused: Flow<List<RefusedOp>> = refusedOps.all
+
+    suspend fun discardRefused(id: String) = refusedOps.discard(id)
 
     val offline: Flow<Boolean> = combine(checklist.offline, stock.offline, edits.offline) { a, b, c -> a || b || c }
 

@@ -28,6 +28,8 @@ import dev.dineos.app.data.AddOrders
 import dev.dineos.app.data.AddShifts
 import dev.dineos.app.data.AddStock
 import dev.dineos.app.data.AddEdits
+import dev.dineos.app.data.AddRefused
+import dev.dineos.app.data.RefusedDao
 import dev.dineos.app.data.EditDao
 import dev.dineos.app.data.RecordApi
 import dev.dineos.app.data.ShiftDao
@@ -197,7 +199,7 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts, AddEdits).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts, AddEdits, AddRefused).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()
@@ -216,6 +218,9 @@ object AppModule {
 
     @Provides
     fun editDao(db: AppDatabase): EditDao = db.edits()
+
+    @Provides
+    fun refusedDao(db: AppDatabase): RefusedDao = db.refused()
 
     /** "Today" and its midnight come from the phone's clock and zone; the phone is at the
      * restaurant. A test passes a fixed clock instead. */

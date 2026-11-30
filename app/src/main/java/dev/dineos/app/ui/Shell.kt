@@ -164,12 +164,13 @@ fun AppShell(
     }
 
     val conflicts by edits.conflicts.collectAsStateWithLifecycle()
-    val pendingSuppliers by edits.pendingSuppliers.collectAsStateWithLifecycle()
     val openConflicts = { nav.navigate(ConflictsRoute) { launchSingleTop = true } }
+    // A refused op is read and discarded on the Sync status screen, under More.
+    val openRefused = { openTab(Tab.More); nav.navigate(SyncRoute) { launchSingleTop = true }; Unit }
     // Edits are for managers: the server refuses staff, so the forms aren't offered.
     val editRecord = { kind: RecordKind -> { id: String -> nav.navigate(EditRecordRoute(kind.name, id)) } }
 
-    CompositionLocalProvider(LocalConflicts provides Conflicts(conflicts.size, openConflicts)) {
+    CompositionLocalProvider(LocalConflicts provides Conflicts(conflicts.size, openConflicts), LocalRefused provides Refused(moreUi.refused.size, openRefused)) {
     Scaffold(
         bottomBar = {
             Column {
@@ -264,7 +265,7 @@ fun AppShell(
                 composable<ScheduleRoute> { ScheduleScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<RecipesRoute> { RecipesScreen(reference, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(DishRoute(it)) }) }
                 composable<DishRoute> { entry -> DishScreen(reference, entry.toRoute<DishRoute>().id, onBack = { nav.popBackStack() }) }
-                composable<SuppliersRoute> { SuppliersScreen(reference, pendingSuppliers, onBack = { nav.popBackStack() }, onEdit = if (role.manages) editRecord(RecordKind.Supplier) else null) }
+                composable<SuppliersRoute> { SuppliersScreen(edits, onBack = { nav.popBackStack() }, onEdit = if (role.manages) editRecord(RecordKind.Supplier) else null) }
                 composable<WasteLogRoute> { WasteScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<SyncRoute> { SyncScreen(more, onBack = { nav.popBackStack() }) }
                 composable<SettingsRoute> { SettingsScreen(more, onBack = { nav.popBackStack() }, onSignOut = today::signOut) }

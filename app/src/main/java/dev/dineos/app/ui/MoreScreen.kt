@@ -49,11 +49,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.app.R
+import dev.dineos.app.data.RefusedKind
+import dev.dineos.app.data.RefusedOp
 import dev.dineos.app.data.Account
 import dev.dineos.app.data.Queues
 import dev.dineos.app.data.ThemeMode
@@ -261,9 +265,61 @@ fun SyncScreen(vm: MoreViewModel, onBack: () -> Unit) {
             Button(onClick = vm::syncNow, enabled = !ui.syncing, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(stringResource(if (ui.syncing) R.string.sync_syncing else R.string.sync_now))
             }
+            RefusedList(ui.refused, vm::discardRefused)
             QueueList(ui.queues)
         }
     }
+}
+
+/** What the server turned down for good, with its reason and a Discard each. The ops are already
+ * out of the send queue: this is the owner's chance to see what didn't get through. */
+@Composable
+private fun RefusedList(refused: List<RefusedOp>, onDiscard: (String) -> Unit) {
+    if (refused.isEmpty()) return
+    val tokens = LocalTokens.current
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+            Icon(lucide(R.drawable.lucide_ban), contentDescription = null, tint = tokens.warn, modifier = Modifier.size(20.dp))
+            Text(stringResource(R.string.refused_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        }
+        Text(stringResource(R.string.refused_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+        HorizontalDivider()
+        for (op in refused) {
+            val kind = stringResource(refusedKindLabel(op.kind))
+            val title = if (op.subject.isBlank()) kind else "$kind · ${op.subject}"
+            val reason = op.detail?.takeIf { it.isNotBlank() } ?: stringResource(refusedReason(op.code), op.code)
+            val at = SyncWhen.format(Instant.ofEpochMilli(op.at).atZone(ZoneId.systemDefault()))
+            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(reason, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.refused_at, at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val discard = stringResource(R.string.refused_discard_one, title)
+                TextButton(onClick = { onDiscard(op.id) }, Modifier.heightIn(min = 56.dp).semantics { contentDescription = discard }) {
+                    Text(stringResource(R.string.refused_discard))
+                }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+private fun refusedKindLabel(kind: String): Int = when (RefusedKind.entries.firstOrNull { it.name == kind }) {
+    RefusedKind.Check -> R.string.refused_kind_check
+    RefusedKind.CheckPhoto -> R.string.refused_kind_check_photo
+    RefusedKind.Count -> R.string.refused_kind_count
+    RefusedKind.Waste -> R.string.refused_kind_waste
+    RefusedKind.Edit, null -> R.string.refused_kind_edit
+}
+
+/** The words for a status the server gave no sentence with; the others fall to the generic line. */
+private fun refusedReason(code: Int): Int = when (code) {
+    403 -> R.string.refused_403
+    404 -> R.string.refused_404
+    409 -> R.string.refused_409
+    422 -> R.string.refused_422
+    else -> R.string.refused_other
 }
 
 @Composable

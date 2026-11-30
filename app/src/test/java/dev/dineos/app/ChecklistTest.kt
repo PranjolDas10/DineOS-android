@@ -10,6 +10,8 @@ import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.data.PendingCheck
 import dev.dineos.app.data.PendingPhoto
+import dev.dineos.app.data.RefusedKind
+import dev.dineos.app.data.RefusedOps
 import dev.dineos.app.data.merge
 import dev.dineos.app.data.uuid7
 import dev.dineos.app.ui.SyncState
@@ -108,6 +110,7 @@ class CheckPhotoSyncTest {
     private val storage = MockWebServer()
     private val api = mockk<ChecklistsApi>()
     private val dao = mockk<ChecklistDao>(relaxed = true)
+    private val refusedDao = FakeRefusedDao()
     private val check = op(UUID(7, 1).toString())
 
     private fun op(id: String) = PendingCheck(id, UUID(1, 1).toString(), UUID(2, 2).toString(), true, "2026-11-15T03:00:00Z")
@@ -125,7 +128,7 @@ class CheckPhotoSyncTest {
     @After
     fun stop() = storage.close()
 
-    private fun repository() = ChecklistRepository(api, dao, mockk(relaxed = true), OkHttpClient(), folder.root)
+    private fun repository() = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
 
     @Test
     fun `a photo whose check the server doesn't have yet waits for the next run`() = runTest {
@@ -167,6 +170,7 @@ class CheckPhotoSyncTest {
 
 /** A run's queued checks when the server refuses the batch. */
 class CheckBatchTest {
+    private val refusedDao = FakeRefusedDao()
     @get:Rule val folder = TemporaryFolder()
     private val api = mockk<ChecklistsApi>()
     private val dao = mockk<ChecklistDao>(relaxed = true)
@@ -191,7 +195,7 @@ class CheckBatchTest {
         folder.newFile("${ops[1].id}.jpg")
         folder.newFile("${ops[0].id}.jpg")
 
-        assertTrue(ChecklistRepository(api, dao, mockk(relaxed = true), OkHttpClient(), folder.root).sync())
+        assertTrue(ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root).sync())
 
         // The batch, then each op once.
         coVerify(exactly = 4) { api.recordChecks(any(), any()) }
@@ -199,13 +203,17 @@ class CheckBatchTest {
         coVerify { dao.delete(match { it.toSet() == ops.map { o -> o.id }.toSet() }) }
         assertFalse(folder.root.resolve("${ops[1].id}.jpg").exists())
         assertTrue(folder.root.resolve("${ops[0].id}.jpg").exists())
+        // The refused op is not forgotten: it waits, with its reason, for a person to discard it.
+        val kept = refusedDao.rows.single()
+        assertEquals(ops[1].id to RefusedKind.Check.name, kept.id to kept.kind)
+        assertEquals(422, kept.code)
     }
 
     @Test
     fun `a failure that isn't a refusal keeps every check queued`() = runTest {
         coEvery { api.recordChecks(any(), any()) } returns Response.error(500, "".toResponseBody())
 
-        val repo = ChecklistRepository(api, dao, mockk(relaxed = true), OkHttpClient(), folder.root)
+        val repo = ChecklistRepository(api, dao, mockk(relaxed = true), RefusedOps(refusedDao), OkHttpClient(), folder.root)
 
         assertFalse(repo.sync())
         assertTrue(repo.offline.value)

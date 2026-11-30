@@ -143,6 +143,10 @@ abstract class StockDao {
     @Query("SELECT * FROM stock ORDER BY name COLLATE NOCASE")
     abstract fun stock(): Flow<List<StockRow>>
 
+    /** An ingredient's name, for the list of refused ops. */
+    @Query("SELECT name FROM stock WHERE ingredientId = :id")
+    abstract suspend fun nameOf(id: String): String?
+
     @Query("SELECT * FROM pending_counts ORDER BY id")
     abstract fun counts(): Flow<List<PendingCount>>
 
@@ -246,9 +250,6 @@ interface StockWriteApi {
     suspend fun waste(@Body body: WastesBody): Response<Unit>
 }
 
-// 422: the entry can't be stored (its ingredient was deleted); no retry can fix that.
-private val REFUSED = setOf(422)
-
 /** Stock on hand, offline-first like the checklist: the screen reads Room only; a count or a
  * waste entry lands there and queues; [sync] sends the queues and pulls the levels. */
 @Singleton
@@ -258,6 +259,7 @@ class StockRepository @Inject constructor(
     private val dao: StockDao,
     edits: EditDao,
     private val scheduler: SyncScheduler,
+    private val refused: RefusedOps,
     private val http: OkHttpClient, // no auth: the presigned URL is the credential
     @param:Named("photos") private val photos: File,
 ) {
@@ -296,7 +298,10 @@ class StockRepository @Inject constructor(
     suspend fun sync(): Boolean = lock.withLock {
         try {
             val counts = dao.pendingCounts()
-            val sentCounts = pushOps(counts, REFUSED) { batch -> write.counts(CountsBody(batch.map { CountBody(it.id, it.ingredientId, it.countedQty, it.countedAt) })) }
+            val sentCounts = pushOps(counts, Refusals) { batch -> write.counts(CountsBody(batch.map { CountBody(it.id, it.ingredientId, it.countedQty, it.countedAt) })) }
+            // 422 and the rest of [Refusals]: the entry can't be stored (its ingredient was deleted);
+            // no retry can fix that. It is kept, with the reason, in [refused].
+            refused.record(RefusedKind.Count, sentCounts.refused, { it.id }, { dao.nameOf(it.ingredientId).orEmpty() })
             var waiting = false
             val ready = dao.pendingWaste().mapNotNull { w ->
                 try {
@@ -306,9 +311,10 @@ class StockRepository @Inject constructor(
                     null
                 }
             }
-            val sentWaste = pushOps(ready, REFUSED) { batch ->
+            val sentWaste = pushOps(ready, Refusals) { batch ->
                 write.waste(WastesBody(batch.map { WasteBody(it.id, it.ingredientId, it.quantity, it.reason, it.note, it.objectKey, it.occurredAt) }))
             }
+            refused.record(RefusedKind.Waste, sentWaste.refused, { it.id }, { dao.nameOf(it.ingredientId).orEmpty() })
             val reply = api.listStock()
             val levels = reply.body() ?: throw IOException("HTTP ${reply.code()}")
             dao.settle(levels.map { it.toRow() }, sentCounts.settled.map { it.id }, sentWaste.settled.map { it.id })

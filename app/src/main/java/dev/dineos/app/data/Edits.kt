@@ -46,10 +46,12 @@ enum class FieldType { Text, OptionalText, Qty }
 /** The records the phone edits, and the fields it edits on each. Every one is versioned on the
  * server (PATCH with If-Match, 412 when the version moved), which is what makes a merge
  * possible: the phone always knows which version its edit was made against. */
-enum class RecordKind(val path: String, val fields: Map<String, FieldType>) {
-    // Par and reorder point: the numbers the owner changes standing at the shelf.
-    Ingredient("ingredients", mapOf("par_level" to FieldType.Qty, "reorder_point" to FieldType.Qty)),
-    Supplier("suppliers", mapOf("name" to FieldType.Text, "phone" to FieldType.OptionalText)),
+enum class RecordKind(val path: String, val fields: Map<String, FieldType>, val managersOnly: Boolean) {
+    // Par and reorder point: the numbers the owner changes standing at the shelf. Only managers
+    // edit them, so only managers' phones keep the snapshot.
+    Ingredient("ingredients", mapOf("par_level" to FieldType.Qty, "reorder_point" to FieldType.Qty), managersOnly = true),
+    // Staff read suppliers too (the Suppliers screen lists them), so every phone keeps the list.
+    Supplier("suppliers", mapOf("name" to FieldType.Text, "phone" to FieldType.OptionalText), managersOnly = false),
     ;
 
     /** One spelling per value, so equal values compare equal: decimals without trailing zeros,
@@ -149,6 +151,9 @@ abstract class EditDao {
 
     @Query("SELECT * FROM pending_edits WHERE kind = :kind AND recordId = :recordId")
     abstract suspend fun editOf(kind: String, recordId: String): PendingEdit?
+
+    @Query("SELECT * FROM records WHERE kind = :kind ORDER BY label COLLATE NOCASE")
+    abstract fun records(kind: String): Flow<List<RecordRow>>
 
     @Query("SELECT * FROM records WHERE kind = :kind AND id = :id")
     abstract fun recordFlow(kind: String, id: String): Flow<RecordRow?>
@@ -256,11 +261,11 @@ interface RecordApi {
     suspend fun patch(@Path("path") path: String, @Path("id") id: String, @Header("If-Match") ifMatch: String, @Body body: JsonObject): Response<JsonObject>
 }
 
+/** A supplier as the list shows it: [edited] while a change of mine hasn't reached the server. */
+data class SupplierItem(val id: String, val name: String, val phone: String?, val edited: Boolean)
+
 /** A record as an edit form shows it: the server's copy with my queued changes on top. */
 data class EditableRecord(val kind: RecordKind, val id: String, val label: String, val unit: String?, val values: Fields, val pending: Boolean, val conflict: Boolean)
-
-// 403: no longer a manager; 404: deleted; 409/422: the server can't store it. No retry fixes these.
-private val REFUSED = setOf(403, 404, 409, 422)
 
 /** Record edits, offline-first like every other write: an edit lands in Room against the version
  * it was made on and queues; [sync] sends it with If-Match. A 412 means someone saved first: the
@@ -268,7 +273,13 @@ private val REFUSED = setOf(403, 404, 409, 422)
  * different values, stops the edit; it then waits in [conflicts] for the merge screen. Nothing
  * is ever sent over a version this phone hasn't seen. */
 @Singleton
-class EditRepository @Inject constructor(private val api: RecordApi, private val dao: EditDao, private val scheduler: SyncScheduler) {
+class EditRepository @Inject constructor(
+    private val api: RecordApi,
+    private val dao: EditDao,
+    private val scheduler: SyncScheduler,
+    private val refused: RefusedOps,
+    private val accounts: AccountRepository,
+) {
     private val lock = Mutex()
     private val _offline = MutableStateFlow(false)
 
@@ -282,6 +293,29 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
 
     /** True after a sync that couldn't reach the server, until one does. */
     val offline: StateFlow<Boolean> = _offline
+
+    /** The suppliers this phone has, name and phone with this phone's unsent edits on top, so the
+     * list reads with no signal and shows an edit the moment it is made. */
+    val suppliers: Flow<List<SupplierItem>> = combine(dao.records(RecordKind.Supplier.name), edits) { rows, queued ->
+        val mine = queued.filter { it.kind == RecordKind.Supplier.name }.associateBy { it.recordId }
+        rows.map { row ->
+            val edit = mine[row.id]
+            val values = row.values + edit?.mineFields.orEmpty()
+            SupplierItem(row.id, values["name"] ?: row.label, values["phone"], edit != null)
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    /** Re-reads every supplier from the server into the phone. False when it can't be reached. */
+    suspend fun refreshSuppliers(): Boolean = lock.withLock {
+        try {
+            pull(RecordKind.Supplier)
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: SerializationException) {
+            false
+        }
+    }
 
     fun record(kind: RecordKind, id: String): Flow<EditableRecord?> =
         combine(dao.recordFlow(kind.name, id), edits.map { all -> all.firstOrNull { it.kind == kind.name && it.recordId == id } }) { row, edit ->
@@ -327,7 +361,10 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
         try {
             var done = true
             for (edit in dao.pendingEdits().filterNot { it.inConflict }) done = push(edit) && done
-            for (kind in RecordKind.entries) pull(kind)
+            // Staff can't edit what only managers edit, so their phones don't download it. (An
+            // unknown role counts as staff and fills in at the next sync, once /me has answered.)
+            val manages = accounts.role().manages
+            for (kind in RecordKind.entries) if (manages || !kind.managersOnly) pull(kind)
             _offline.value = false
             done
         } catch (_: IOException) {
@@ -363,19 +400,22 @@ class EditRepository @Inject constructor(private val api: RecordApi, private val
                 }
                 reply.code() == 412 -> {
                     val now = api.get(kind.path, edit.recordId)
-                    if (now.code() == 404) return dropped(edit)
+                    if (now.code() == 404) return dropped(edit, 404, null)
                     val row = kind.row(now.body() ?: throw IOException("HTTP ${now.code()}"))
                     dao.settle(edit.id, row, ::afterRefused)
                     edit = dao.edit(edit.id)?.takeUnless { it.inConflict } ?: return true
                 }
-                reply.code() in REFUSED -> return dropped(edit)
+                reply.code() in Refusals -> return dropped(edit, reply.code(), problemDetail(reply.errorBody()?.string()))
                 else -> throw IOException("HTTP ${reply.code()}")
             }
         }
         return false
     }
 
-    private suspend fun dropped(edit: PendingEdit): Boolean {
+    /** The server will never take this edit: it leaves the queue, and stays in front of a person
+     * as a refused op until they discard it. */
+    private suspend fun dropped(edit: PendingEdit, code: Int, detail: String?): Boolean {
+        refused.record(RefusedKind.Edit, listOf(Refusal(edit, code, detail)), { it.id }, { it.label })
         dao.delete(edit.id)
         return true
     }

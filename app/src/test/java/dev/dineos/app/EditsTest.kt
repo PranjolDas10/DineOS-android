@@ -1,7 +1,11 @@
 package dev.dineos.app
 
 import app.cash.turbine.test
+import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.EditDao
+import dev.dineos.app.data.RefusedKind
+import dev.dineos.app.data.RefusedOps
+import dev.dineos.app.data.Role
 import dev.dineos.app.data.EditRepository
 import dev.dineos.app.data.EditableRecord
 import dev.dineos.app.data.FieldConflict
@@ -64,6 +68,7 @@ class FakeEditDao : EditDao() {
     override suspend fun pendingEdits() = edits.value.values.sortedBy(PendingEdit::id)
     override suspend fun edit(id: String) = edits.value[id]
     override suspend fun editOf(kind: String, recordId: String) = edits.value.values.firstOrNull { it.kind == kind && it.recordId == recordId }
+    override fun records(kind: String): Flow<List<RecordRow>> = records.map { all -> all.values.filter { it.kind == kind }.sortedBy(RecordRow::label) }
     override fun recordFlow(kind: String, id: String): Flow<RecordRow?> = records.map { it[kind to id] }
     override suspend fun record(kind: String, id: String) = records.value[kind to id]
     override suspend fun upsert(edit: PendingEdit) = edits.update { it + (edit.id to edit) }
@@ -117,6 +122,8 @@ class EditRepositoryTest {
     private val backend = FakeBackend()
     private val server = MockWebServer()
     private val dao = FakeEditDao()
+    private val refusedDao = FakeRefusedDao()
+    private val accounts = mockk<AccountRepository> { coEvery { role() } returns Role.Owner }
     private lateinit var repo: EditRepository
     private val kind = RecordKind.Ingredient
     private val key = "ingredients/i1"
@@ -126,7 +133,7 @@ class EditRepositoryTest {
         server.dispatcher = backend
         server.start()
         val api = Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(ApiJson.asConverterFactory("application/json".toMediaType())).build().create(RecordApi::class.java)
-        repo = EditRepository(api, dao, mockk<SyncScheduler>(relaxed = true))
+        repo = EditRepository(api, dao, mockk<SyncScheduler>(relaxed = true), RefusedOps(refusedDao), accounts)
         backend.records[key] = FakeBackend.Rec(3, mapOf("par_level" to "5000.000", "reorder_point" to "1000.000"))
     }
 
@@ -253,6 +260,10 @@ class EditRepositoryTest {
         backend.records.remove(key)
         assertTrue(repo.sync())
         assertTrue(dao.pendingEdits().isEmpty())
+        // Not forgotten: the owner sees that the change didn't land, and why.
+        val kept = refusedDao.rows.single()
+        assertEquals(RefusedKind.Edit.name, kept.kind)
+        assertEquals(404, kept.code)
     }
 
     @Test
