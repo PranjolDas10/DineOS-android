@@ -44,7 +44,8 @@ class FirebasePushTokens @Inject constructor(@dagger.hilt.android.qualifiers.App
         // throws. This check is what lets the app run with push off.
         if (FirebaseApp.getApps(context).isEmpty()) return null
         return suspendCancellableCoroutine { cont ->
-            FirebaseMessaging.getInstance().token.addOnCompleteListener { cont.resume(it.result.takeIf { _ -> it.isSuccessful }) }
+            // .result throws on a failed task, so it is only read after isSuccessful.
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { cont.resume(if (it.isSuccessful) it.result else null) }
         }
     }
 }

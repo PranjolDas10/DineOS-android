@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(Unit) {
                             receipts.clear()
                             review.close()
+                            pushTarget.value = null // a tap while signed out must not steer the next person
                         }
                         LoginScreen(login)
                     }

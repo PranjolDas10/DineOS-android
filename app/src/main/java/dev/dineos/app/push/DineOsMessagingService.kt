@@ -5,11 +5,8 @@ import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
 import dev.dineos.app.data.PushRegistrar
 import dev.dineos.app.data.Session
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -17,14 +14,16 @@ class DineOsMessagingService : FirebaseMessagingService() {
     @Inject lateinit var registrar: PushRegistrar
     @Inject lateinit var session: Session
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     /** FCM rotates the token now and then. Not signed in: nothing to tell the server, and the next
      * sign-in registers whatever the token is by then. */
     override fun onNewToken(token: String) {
-        scope.launch {
-            session.ensureLoaded()
-            if (session.tokens.value != null) registrar.register(token)
+        // Inline, not launched: Firebase calls this on a background thread and stops the service
+        // when it returns, which would cancel work started here. Bounded so it can't hang.
+        runBlocking {
+            withTimeoutOrNull(10_000) {
+                session.ensureLoaded()
+                if (session.tokens.value != null) registrar.register(token)
+            }
         }
     }
 
@@ -36,8 +35,4 @@ class DineOsMessagingService : FirebaseMessagingService() {
         Notifications.show(this, data["kind"], n.title.orEmpty(), n.body.orEmpty(), data["target"], data["alert_id"])
     }
 
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
-    }
 }
