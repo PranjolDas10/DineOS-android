@@ -106,7 +106,9 @@ class MainActivity : ComponentActivity() {
                         // above doesn't run: whatever the screens hold in memory is dropped here.
                         var tenant by remember { mutableStateOf<String?>(null) }
                         LaunchedEffect(moreUi.account?.tenantId) {
-                            val now = moreUi.account?.tenantId ?: return@LaunchedEffect
+                            // The wipe empties the cached account before the new one arrives, so a
+                            // switch is seen even if the account fetch right after it fails.
+                            val now = moreUi.account?.tenantId
                             if (tenant != null && tenant != now) {
                                 receipts.clear(); review.close(); alerts.reset(); count.reset(); reference.reset()
                             }
