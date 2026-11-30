@@ -16,9 +16,9 @@ import kotlin.coroutines.resume
 enum class PushTarget(val key: String, val landing: Landing) {
     Today("today", Landing.Today),
     Count("count", Landing.LowStock),
-    // The backend names price alerts and the generic list apart; both open the alerts list until
-    // a dedicated Price alerts screen exists.
-    PriceAlerts("price_alerts", Landing.Alerts),
+    // Price alerts open the price list; the shell falls back to the generic list for staff, who
+    // have no price alerts.
+    PriceAlerts("price_alerts", Landing.PriceAlerts),
     Alerts("alerts", Landing.Alerts);
 
     companion object {
@@ -28,7 +28,7 @@ enum class PushTarget(val key: String, val landing: Landing) {
 }
 
 /** The screens a notification can land on. */
-enum class Landing { Today, LowStock, Alerts }
+enum class Landing { Today, LowStock, Alerts, PriceAlerts }
 
 /** This phone's FCM token. An interface because Firebase needs Play services and a project
  * config, neither of which exist in a JVM test or in a build without google-services.json. */

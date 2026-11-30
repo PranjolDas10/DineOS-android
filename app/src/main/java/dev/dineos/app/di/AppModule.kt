@@ -1,7 +1,9 @@
 package dev.dineos.app.di
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import androidx.work.WorkManager
@@ -15,6 +17,7 @@ import dev.dineos.api.AuthApi
 import dev.dineos.api.DevicesApi
 import dev.dineos.api.ChecklistsApi
 import dev.dineos.api.InventoryApi
+import dev.dineos.api.MenuApi
 import dev.dineos.api.OrdersApi
 import dev.dineos.api.ReceiptsApi
 import dev.dineos.api.SchedulingApi
@@ -76,6 +79,12 @@ object AppModule {
     fun session(@ApplicationContext context: Context) =
         Session(KeystoreVault(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("session") }))
 
+    /** The phone's small settings and the cached account (see AppPrefs). */
+    @Provides
+    @Singleton
+    fun appDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("app") }
+
     @Provides
     @Singleton
     fun http(): OkHttpClient = OkHttpClient()
@@ -127,6 +136,10 @@ object AppModule {
     @Provides
     @Singleton
     fun alertsApi(retrofit: Retrofit): AlertsApi = retrofit.create(AlertsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun menuApi(retrofit: Retrofit): MenuApi = retrofit.create(MenuApi::class.java)
 
     @Provides
     @Singleton

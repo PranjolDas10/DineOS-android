@@ -6,12 +6,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import dev.dineos.app.data.PushTarget
+import dev.dineos.app.data.ThemeMode
+import dev.dineos.app.ui.MoreViewModel
+import dev.dineos.app.ui.ReferenceViewModel
 import dev.dineos.app.data.Session
 import dev.dineos.app.push.Notifications
 import dev.dineos.app.ui.AlertsViewModel
@@ -38,6 +48,8 @@ class MainActivity : ComponentActivity() {
     private val receipts: ReceiptsViewModel by viewModels()
     private val review: ReviewViewModel by viewModels()
     private val alerts: AlertsViewModel by viewModels()
+    private val more: MoreViewModel by viewModels()
+    private val reference: ReferenceViewModel by viewModels()
 
     // Where a tapped notification asked to go; cleared once the shell has gone there.
     private val pushTarget = MutableStateFlow<PushTarget?>(null)
@@ -50,12 +62,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         // Only on a fresh start: a rotation re-delivers the same intent and must not navigate again.
         if (savedInstanceState == null) pushTarget.value = PushTarget.parse(intent?.getStringExtra(Notifications.EXTRA_TARGET))
         lifecycleScope.launch { session.ensureLoaded() }
         setContent {
-            DineTheme {
+            val moreUi by more.ui.collectAsStateWithLifecycle()
+            val dark = when (moreUi.theme) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Light -> false
+                ThemeMode.Dark -> true
+            }
+            // System bar icons follow the app's theme, which the Settings switch can set apart
+            // from the phone's: light icons on a light bar would vanish.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                )
+                onDispose { }
+            }
+            DineTheme(moreUi.theme) {
                 val loaded by session.loaded.collectAsStateWithLifecycle()
                 val tokens by session.tokens.collectAsStateWithLifecycle()
                 // Signed in or not is one fact, not a place to navigate to, so sign-in sits outside
@@ -69,13 +95,24 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(Unit) {
                             receipts.clear()
                             review.close()
+                            reference.reset()
                             pushTarget.value = null // a tap while signed out must not steer the next person
                         }
                         LoginScreen(login)
                     }
                     else -> {
                         val target by pushTarget.collectAsStateWithLifecycle()
-                        AppShell(today, count, orders, receipts, review, alerts, target, onTargetHandled = { pushTarget.value = null })
+                        // A switch to another restaurant keeps the session, so the sign-out reset
+                        // above doesn't run: whatever the screens hold in memory is dropped here.
+                        var tenant by remember { mutableStateOf<String?>(null) }
+                        LaunchedEffect(moreUi.account?.tenantId) {
+                            val now = moreUi.account?.tenantId ?: return@LaunchedEffect
+                            if (tenant != null && tenant != now) {
+                                receipts.clear(); review.close(); alerts.reset(); count.reset(); reference.reset()
+                            }
+                            tenant = now
+                        }
+                        AppShell(today, count, orders, receipts, review, alerts, more, reference, target, onTargetHandled = { pushTarget.value = null })
                     }
                 }
             }

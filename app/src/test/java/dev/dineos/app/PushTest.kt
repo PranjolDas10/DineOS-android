@@ -2,7 +2,7 @@ package dev.dineos.app
 
 import dev.dineos.api.DevicesApi
 import dev.dineos.api.model.DeviceIn
-import dev.dineos.app.data.AppDatabase
+import dev.dineos.app.data.LocalData
 import dev.dineos.app.data.Landing
 import dev.dineos.app.data.PushRegistrar
 import dev.dineos.app.data.PushTarget
@@ -42,8 +42,7 @@ class PushTargetTest {
     fun `each backend target lands on its screen`() {
         assertEquals(Landing.Today, PushTarget.parse("today")?.landing)
         assertEquals(Landing.LowStock, PushTarget.parse("count")?.landing)
-        // Price alerts has no screen of its own yet: it opens the alerts list, like the generic target.
-        assertEquals(Landing.Alerts, PushTarget.parse("price_alerts")?.landing)
+        assertEquals(Landing.PriceAlerts, PushTarget.parse("price_alerts")?.landing)
         assertEquals(Landing.Alerts, PushTarget.parse("alerts")?.landing)
     }
 
@@ -105,13 +104,13 @@ class SignOutOrderTest {
         val gate = mockk<SignOutGate>()
         val push = mockk<PushRegistrar>()
         val session = mockk<Session>(relaxed = true)
-        val db = mockk<AppDatabase>(relaxed = true)
+        val local = mockk<LocalData>(relaxed = true)
         coEvery { gate.stopRefreshes() } returns Unit
         coEvery { push.unregister() } returns true
         every { session.tokens } returns MutableStateFlow(null)
         val vm = TodayViewModel(
-            mockk(relaxed = true), mockk(relaxed = true), session, db, mockk(relaxed = true),
-            mockk(relaxed = true), mockk(relaxed = true), push, gate, File("photos"),
+            mockk(relaxed = true), mockk(relaxed = true), session, local, mockk(relaxed = true), mockk(relaxed = true),
+            mockk(relaxed = true), mockk(relaxed = true), push, gate,
         )
 
         vm.signOut()
@@ -121,7 +120,7 @@ class SignOutOrderTest {
         coVerifyOrder {
             gate.stopRefreshes()
             push.unregister()
-            db.clearAllTables()
+            local.wipe()
             session.set(null)
         }
     }

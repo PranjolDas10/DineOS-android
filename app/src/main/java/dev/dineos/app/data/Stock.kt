@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -250,7 +251,9 @@ class StockRepository @Inject constructor(
     private val _offline = MutableStateFlow(false)
 
     val items: Flow<List<StockItem>> = combine(dao.stock(), dao.counts(), dao.waste(), ::withPending)
-    val pendingCount: Flow<Int> = combine(dao.counts(), dao.waste()) { c, w -> c.size + w.size }
+    val pendingCounts: Flow<Int> = dao.counts().map { it.size }
+    val pendingWaste: Flow<Int> = dao.waste().map { it.size }
+    val pendingCount: Flow<Int> = combine(pendingCounts, pendingWaste, Int::plus)
 
     /** True after a sync that couldn't reach the server, until one does. */
     val offline: StateFlow<Boolean> = _offline

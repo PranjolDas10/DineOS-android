@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -64,6 +65,9 @@ val AddShifts = object : Migration(4, 5) {
     }
 }
 
+/** One shift of a browsed week. An empty [name] is a person no longer on the staff list. */
+data class WeekShift(val id: String, val name: String, val start: Instant, val end: Instant, val note: String?)
+
 /** Today's shifts, read-only on the phone (the week is built on the dashboard). The screen reads
  * the cache; [load] fills it. */
 @Singleton
@@ -104,6 +108,27 @@ class ScheduleRepository @Inject constructor(
         false
     } catch (_: SerializationException) {
         false // a reply this build can't read (an older API): keep the cache, don't crash
+    }
+
+    /** The restaurant's week starting [monday] in [zone], read live (not cached: the week is
+     * browsed, and the dashboard is where it is built). Null when it couldn't be fetched. */
+    suspend fun week(monday: LocalDate, zone: ZoneId): List<WeekShift>? = try {
+        val reply = api.listShifts(monday.atStartOfDay(zone).toInstant().toString(), monday.plusDays(7).atStartOfDay(zone).toInstant().toString())
+        val list = reply.body() ?: throw IOException("HTTP ${reply.code()}")
+        val names = if (list.items.isEmpty()) emptyMap() else staffNames()
+        list.items.map {
+            WeekShift(
+                it.id.toString(),
+                names[it.staffId] ?: "",
+                OffsetDateTime.parse(it.startsAt).toInstant(),
+                OffsetDateTime.parse(it.endsAt).toInstant(),
+                it.note?.takeIf(String::isNotBlank),
+            )
+        }.sortedWith(compareBy({ it.start }, { it.name.lowercase() }))
+    } catch (_: IOException) {
+        null
+    } catch (_: SerializationException) {
+        null
     }
 
     /** Every staff member's name by id: shifts carry only the id. */

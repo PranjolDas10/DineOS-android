@@ -14,7 +14,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.Route
 
-private fun Request.isAuthCall() = url.encodedPath.startsWith("/v1/auth/")
+// The calls made without an access token, because they carry their own credential (a password or
+// a refresh token). Every other /v1/auth/ call, /me for one, is an ordinary signed-in call. Switch
+// is here for a second reason: it spends the refresh token in its body, so retrying it after a
+// refresh (which rotates that token) would look like theft to the server.
+private val TokenlessPaths = setOf("/v1/auth/login", "/v1/auth/refresh", "/v1/auth/logout", "/v1/auth/signup", "/v1/auth/switch")
+
+private fun Request.isAuthCall() = url.encodedPath in TokenlessPaths
 private fun Request.withToken(access: String) = newBuilder().header("Authorization", "Bearer $access").build()
 
 /** Adds the access token to every API call except sign-in and refresh themselves. */

@@ -37,7 +37,9 @@ class ChecklistRepository @Inject constructor(
     val items: Flow<List<ItemRow>> = dao.items()
 
     /** Unsent check-offs plus unsent photos: both are work that only this phone holds. */
-    val pendingCount: Flow<Int> = combine(dao.pendingCount(), dao.photoCount(), Int::plus)
+    val pendingChecks: Flow<Int> = dao.pendingCount()
+    val pendingPhotos: Flow<Int> = dao.photoCount()
+    val pendingCount: Flow<Int> = combine(pendingChecks, pendingPhotos, Int::plus)
 
     /** True after a sync that couldn't reach the server, until one does. */
     val offline: StateFlow<Boolean> = _offline

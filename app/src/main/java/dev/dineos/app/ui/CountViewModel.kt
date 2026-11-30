@@ -120,7 +120,8 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
         viewModelScope.launch { session.tokens.collect { if (it == null) reset() } }
     }
 
-    private fun reset() {
+    /** Sign-out or a restaurant switch: nothing half-typed for the old one stays. */
+    fun reset() {
         (local.value.sheet as? CountSheet.Waste)?.draft?.photo?.delete()
         local.value = Local()
     }

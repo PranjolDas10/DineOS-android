@@ -76,6 +76,12 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
 
     override fun onCleared() = unhook()
 
+    /** A restaurant switch: the list belongs to the old restaurant. */
+    fun reset() {
+        loading?.cancel()
+        _ui.value = AlertsUi()
+    }
+
     fun refresh() {
         loading?.cancel()
         loading = viewModelScope.launch {
@@ -102,26 +108,27 @@ private val When = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, For
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlertsScreen(vm: AlertsViewModel, onBack: () -> Unit) {
+fun AlertsScreen(vm: AlertsViewModel, onBack: () -> Unit, onlyKind: String? = null) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.alerts_title)) },
+                title = { Text(stringResource(if (onlyKind == null) R.string.alerts_title else R.string.price_alerts_title)) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(painterResource(R.drawable.lucide_arrow_left), stringResource(R.string.back)) } },
             )
         },
     ) { padding ->
         PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                val list = ui.alerts
+                // The same list under a narrower title: Price alerts is Alerts of one kind.
+                val list = ui.alerts?.let { all -> onlyKind?.let { k -> all.filter { it.kind == k } } ?: all }
                 when {
                     ui.failed && list == null -> item { Note(R.string.alerts_failed) }
                     list != null && list.isEmpty() -> item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(R.string.alerts_empty_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                            Text(stringResource(R.string.alerts_empty_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(if (onlyKind == null) R.string.alerts_empty_title else R.string.price_alerts_empty_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                            Text(stringResource(if (onlyKind == null) R.string.alerts_empty_body else R.string.price_alerts_empty_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
