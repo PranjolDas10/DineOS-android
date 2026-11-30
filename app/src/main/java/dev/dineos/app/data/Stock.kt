@@ -123,6 +123,19 @@ fun withPending(rows: List<StockRow>, counts: List<PendingCount>, waste: List<Pe
     }
 }
 
+/** Par and reorder point as this phone's queued edits set them, so the list, the filter and the
+ * Today card show an edit before it syncs. Status follows the new reorder point. */
+fun withEdits(items: List<StockItem>, edits: List<PendingEdit>): List<StockItem> {
+    val mine = edits.filter { it.kind == RecordKind.Ingredient.name }.associate { it.recordId to it.mineFields }
+    if (mine.isEmpty()) return items
+    return items.map { item ->
+        val m = mine[item.ingredientId] ?: return@map item
+        val par = if ("par_level" in m) m["par_level"]?.let(::BigDecimal) else item.parLevel
+        val reorder = if ("reorder_point" in m) m["reorder_point"]?.let(::BigDecimal) else item.reorderPoint
+        item.copy(parLevel = par, reorderPoint = reorder, status = stockStatus(item.onHand, reorder))
+    }
+}
+
 fun StockLevelOut.toRow() = StockRow(ingredientId.toString(), name, baseUnit.value, onHand, parLevel, reorderPoint, status.value, countedAt)
 
 @Dao
@@ -243,6 +256,7 @@ class StockRepository @Inject constructor(
     private val api: InventoryApi,
     private val write: StockWriteApi,
     private val dao: StockDao,
+    edits: EditDao,
     private val scheduler: SyncScheduler,
     private val http: OkHttpClient, // no auth: the presigned URL is the credential
     @param:Named("photos") private val photos: File,
@@ -250,7 +264,9 @@ class StockRepository @Inject constructor(
     private val lock = Mutex()
     private val _offline = MutableStateFlow(false)
 
-    val items: Flow<List<StockItem>> = combine(dao.stock(), dao.counts(), dao.waste(), ::withPending)
+    val items: Flow<List<StockItem>> = combine(dao.stock(), dao.counts(), dao.waste(), edits.edits()) { rows, counts, waste, queued ->
+        withEdits(withPending(rows, counts, waste), queued)
+    }
     val pendingCounts: Flow<Int> = dao.counts().map { it.size }
     val pendingWaste: Flow<Int> = dao.waste().map { it.size }
     val pendingCount: Flow<Int> = combine(pendingCounts, pendingWaste, Int::plus)

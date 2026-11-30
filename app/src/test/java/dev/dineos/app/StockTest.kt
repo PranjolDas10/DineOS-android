@@ -10,6 +10,7 @@ import dev.dineos.app.data.CountsBody
 import dev.dineos.app.data.PendingCount
 import dev.dineos.app.data.PendingWaste
 import dev.dineos.app.data.Session
+import dev.dineos.app.data.EditDao
 import dev.dineos.app.data.StockDao
 import dev.dineos.app.data.StockItem
 import dev.dineos.app.data.StockRepository
@@ -41,6 +42,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -71,6 +73,9 @@ private fun count(id: String, ingredient: String, qty: String) = PendingCount(id
 
 private fun waste(id: String, ingredient: String, qty: String, photo: Boolean = false, key: String? = null) =
     PendingWaste(id, ingredient, qty, "spoiled", null, "2026-11-29T22:00:00Z", photo, key)
+
+/** An edit queue with nothing in it, for the Count screen's tests. */
+internal fun noEdits() = mockk<dev.dineos.app.data.EditRepository>(relaxed = true) { every { pendingCount } returns flowOf(0) }
 
 class StockRulesTest {
     @Test
@@ -150,7 +155,7 @@ class StockSyncTest {
     @After
     fun stop() = storage.close()
 
-    private fun repository() = StockRepository(api, write, dao, mockk(relaxed = true), OkHttpClient(), folder.root)
+    private fun repository() = StockRepository(api, write, dao, mockk<EditDao> { every { edits() } returns flowOf(emptyList()) }, mockk(relaxed = true), OkHttpClient(), folder.root)
 
     private fun ok() = Response.success(Unit)
     private fun error(code: Int) = Response.error<Unit>(code, "".toResponseBody())
@@ -263,7 +268,7 @@ class CountViewModelTest {
 
     @Test
     fun `a count typed in kilos is queued in grams and the sheet closes at once`() = runTest {
-        val vm = CountViewModel(repository, session, SignOutGate())
+        val vm = CountViewModel(repository, noEdits(), session, SignOutGate())
         vm.ui.test {
             skipItems(1)
             vm.openCount("paneer")
@@ -278,7 +283,7 @@ class CountViewModelTest {
     @Test
     fun `an entry saved without its photo says so`() = runTest {
         coEvery { repository.logWaste(any(), any(), any(), any(), match { it != null }) } throws IOException("disk full")
-        val vm = CountViewModel(repository, session, SignOutGate())
+        val vm = CountViewModel(repository, noEdits(), session, SignOutGate())
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.ui.collect { } } // the screen watching: the items only flow then
         val photo = java.io.File.createTempFile("waste", ".jpg")
         vm.photoDropped.test {
@@ -294,7 +299,7 @@ class CountViewModelTest {
 
     @Test
     fun `a waste entry half typed is gone when the next person signs in`() = runTest {
-        val vm = CountViewModel(repository, session, SignOutGate())
+        val vm = CountViewModel(repository, noEdits(), session, SignOutGate())
         session.set(Tokens("a", "r"))
         vm.ui.test {
             skipItems(1)
@@ -312,13 +317,13 @@ class CountViewModelTest {
 
     @Test
     fun `the chip says offline with what is waiting`() = runTest {
-        val vm = CountViewModel(repository, session, SignOutGate())
+        val vm = CountViewModel(repository, noEdits(), session, SignOutGate())
         assertEquals(SyncState.Offline(2), vm.ui.first { !it.items.isEmpty() }.sync)
     }
 
     @Test
     fun `waste that isn't ready is never queued`() = runTest {
-        val vm = CountViewModel(repository, session, SignOutGate())
+        val vm = CountViewModel(repository, noEdits(), session, SignOutGate())
         vm.ui.test {
             skipItems(1)
             vm.openWaste("paneer")

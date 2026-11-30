@@ -1,5 +1,8 @@
 package dev.dineos.app.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -165,11 +168,20 @@ internal fun Status(icon: ImageVector, text: String, color: Color, modifier: Mod
     }
 }
 
+/** Record edits waiting on a person (see the merge screen), and how to get there. App-wide, like
+ * the theme: every sync chip says so first, wherever it sits, because nothing else can settle
+ * them. Provided by the shell. */
+class Conflicts(val count: Int, val open: () -> Unit)
+
+val LocalConflicts = compositionLocalOf { Conflicts(0) {} }
+
 /** The icon, words and color for a sync state; the Today chip and the More screen's sync row
- * say the same thing. */
+ * say the same thing. A conflict wins over everything: it's the one state a retry can't fix. */
 @Composable
 internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
     val tokens = LocalTokens.current
+    val conflicts = LocalConflicts.current.count
+    if (conflicts > 0) return Triple(ImageVector.vectorResource(R.drawable.lucide_git_merge), pluralStringResource(R.plurals.sync_conflicts, conflicts, conflicts), tokens.warn)
     return when (sync) {
         SyncState.Synced -> Triple(Icons.Rounded.Check, stringResource(R.string.sync_synced), tokens.fgMuted)
         is SyncState.Pending -> Triple(Icons.Rounded.Refresh, pluralStringResource(R.plurals.sync_pending, sync.count, sync.count), tokens.fgMuted)
@@ -184,6 +196,8 @@ internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
 @Composable
 internal fun SyncChip(sync: SyncState) {
     val (icon, text, color) = syncStatus(sync)
+    val conflicts = LocalConflicts.current
+    val resolve = stringResource(R.string.conflicts_resolve)
     Status(
         icon,
         text,
@@ -195,8 +209,11 @@ internal fun SyncChip(sync: SyncState) {
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(end = 12.dp)
             .widthIn(max = 240.dp)
+            // A conflict chip opens the merge screen; the others only report.
+            .then(if (conflicts.count > 0) Modifier.minimumInteractiveComponentSize() else Modifier)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (conflicts.count > 0) Modifier.clickable(onClickLabel = resolve, role = Role.Button, onClick = conflicts.open) else Modifier)
+            .background(if (conflicts.count > 0) LocalTokens.current.warnBg else MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         maxLines = 1,
     )

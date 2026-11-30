@@ -1,5 +1,8 @@
 package dev.dineos.app.ui
 
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.Icons
+import dev.dineos.app.data.Fields
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -287,26 +290,35 @@ private fun ShareBar(fraction: Float) {
 // ---- Suppliers ----
 
 @Composable
-fun SuppliersScreen(vm: ReferenceViewModel, onBack: () -> Unit) {
+fun SuppliersScreen(vm: ReferenceViewModel, pending: Map<String, Fields>, onBack: () -> Unit, onEdit: ((String) -> Unit)?) {
     val state by vm.suppliers.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.suppliers.load() }
     SubScreen(stringResource(R.string.suppliers_title), onBack) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { LoadBody(state, vm.suppliers::load) { list: List<SupplierOut> -> if (list.isEmpty()) Empty(R.string.suppliers_empty) } }
-            val list = (state as? Load.Ready)?.value.orEmpty().sortedBy { it.name.lowercase() }
-            items(list, key = { it.id.toString() }) { supplier -> SupplierRow(supplier) }
+            // An edit made here shows at once, marked, until the server has it.
+            val list = (state as? Load.Ready)?.value.orEmpty().map { s ->
+                val mine = pending[s.id.toString()] ?: return@map s to false
+                s.copy(name = mine["name"] ?: s.name, phone = if ("phone" in mine) mine["phone"] else s.phone) to true
+            }.sortedBy { it.first.name.lowercase() }
+            items(list, key = { it.first.id.toString() }) { (supplier, edited) -> SupplierRow(supplier, edited, onEdit?.let { { it(supplier.id.toString()) } }) }
         }
     }
 }
 
 @Composable
-private fun SupplierRow(supplier: SupplierOut) {
+private fun SupplierRow(supplier: SupplierOut, edited: Boolean, onEdit: (() -> Unit)?) {
     val context = LocalContext.current
     val phone = supplier.phone?.takeIf { it.isNotBlank() }
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(supplier.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(phone ?: stringResource(R.string.suppliers_no_phone), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (edited) Status(Icons.Rounded.Refresh, stringResource(R.string.edit_pending), LocalTokens.current.fgMuted)
+        }
+        if (onEdit != null) {
+            val label = stringResource(R.string.edit_supplier, supplier.name)
+            IconButton(onClick = onEdit, Modifier.size(56.dp).semantics { contentDescription = label }) { Icon(painterResource(R.drawable.lucide_pencil), contentDescription = null) }
         }
         if (phone != null) {
             val call = stringResource(R.string.suppliers_call, supplier.name)

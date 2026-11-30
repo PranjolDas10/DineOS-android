@@ -349,4 +349,46 @@
     <string name="alerts_failed">Couldn\'t load alerts. Pull down to try again.</string>
     <string name="alerts_new">New</string>
     <string name="more_alerts">Alerts</string>
+
+    <!-- Record edits and the merge screen -->
+    <plurals name="sync_conflicts">
+        <item quantity="one">%d conflict</item>
+        <item quantity="other">%d conflicts</item>
+    </plurals>
+    <string name="sync_queue_edits">Record edits</string>
+    <string name="conflicts_resolve">Resolve</string>
+    <string name="conflicts_title">Resolve conflicts</string>
+    <string name="conflicts_why">Someone saved this on another device before your edit reached the server. Pick what to keep for each field you both changed.</string>
+    <string name="conflicts_none_title">Nothing to resolve</string>
+    <string name="conflicts_none_body">Every edit merged. Fields only one side changed merge on their own.</string>
+    <string name="conflicts_mine">Yours</string>
+    <string name="conflicts_theirs">On the server</string>
+    <string name="conflicts_other">Another value</string>
+    <string name="conflicts_was">Was %1$s before either change</string>
+    <string name="conflicts_sending">Yours, will be sent: %1$s</string>
+    <string name="conflicts_kept">Changed on the server, kept: %1$s</string>
+    <string name="conflicts_save">Save merged</string>
+    <string name="conflicts_pick_all">Pick a value for every field to save</string>
+    <string name="conflicts_discard">Discard my changes</string>
+    <string name="conflicts_discard_title">Discard your changes?</string>
+    <string name="conflicts_discard_body">%1$s stays as the server has it. Your edit is deleted from this phone.</string>
+    <string name="conflicts_discard_confirm">Discard</string>
+    <string name="field_par_level">Par level</string>
+    <string name="field_reorder_point">Reorder point</string>
+    <string name="field_name">Name</string>
+    <string name="field_phone">Phone</string>
+    <string name="value_not_set">Not set</string>
+    <string name="edit_limits">Edit par &amp; reorder</string>
+    <string name="edit_limits_title">Par &amp; reorder</string>
+    <string name="edit_limits_hint">Below the reorder point, %1$s shows as Low and goes on the reorder list. Par is what a full shelf holds. Leave blank for none.</string>
+    <string name="edit_supplier">Edit %1$s</string>
+    <string name="edit_supplier_title">Supplier</string>
+    <string name="edit_save">Save</string>
+    <string name="edit_queued_note">Saved on this phone. It goes to the server with the next sync, and nothing anyone saved there is overwritten.</string>
+    <string name="edit_conflict_banner">This edit met a change made on another device.</string>
+    <string name="edit_unavailable">This phone has no copy of this record yet. Connect once, then try again.</string>
+    <string name="edit_retry">Try again</string>
+    <string name="edit_name_required">A name is required</string>
+    <string name="edit_amount_invalid">Enter a number, or leave blank</string>
+    <string name="edit_pending">Not synced yet</string>
 </resources>

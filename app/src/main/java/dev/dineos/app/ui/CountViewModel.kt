@@ -3,6 +3,7 @@ package dev.dineos.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.dineos.app.data.EditRepository
 import dev.dineos.app.data.Session
 import dev.dineos.app.data.SignOutGate
 import dev.dineos.app.data.StockItem
@@ -100,7 +101,13 @@ data class CountUi(
 }
 
 @HiltViewModel
-class CountViewModel @Inject constructor(private val repository: StockRepository, session: Session, gate: SignOutGate) : ViewModel() {
+class CountViewModel @Inject constructor(
+    private val repository: StockRepository,
+    // Pulled with the levels: a par edit then opens offline, and a queued one goes first.
+    private val edits: EditRepository,
+    session: Session,
+    gate: SignOutGate,
+) : ViewModel() {
     private data class Local(val filter: StockFilter = StockFilter.All, val refreshing: Boolean = true, val sheet: CountSheet? = null)
 
     private val local = MutableStateFlow(Local())
@@ -110,7 +117,7 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
     val photoDropped: Flow<Unit> = dropped.receiveAsFlow()
 
     val ui: StateFlow<CountUi> =
-        combine(repository.items, repository.pendingCount, repository.offline, local) { items, pending, offline, l ->
+        combine(repository.items, combine(repository.pendingCount, edits.pendingCount, Int::plus), repository.offline, local) { items, pending, offline, l ->
             CountUi(items, l.filter, syncState(pending, offline), l.refreshing, l.sheet)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CountUi())
 
@@ -137,6 +144,7 @@ class CountViewModel @Inject constructor(private val repository: StockRepository
         refreshJob = viewModelScope.launch {
             local.update { it.copy(refreshing = true) }
             try {
+                edits.sync()
                 repository.sync()
             } finally {
                 local.update { it.copy(refreshing = false) }

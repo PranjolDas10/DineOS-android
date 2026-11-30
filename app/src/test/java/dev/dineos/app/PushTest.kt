@@ -138,7 +138,7 @@ class SignOutOrderTest {
         val session = mockk<Session>(relaxed = true)
         every { session.tokens } returns MutableStateFlow(null)
         val gate = SignOutGate()
-        val vm = CountViewModel(repository, session, gate)
+        val vm = CountViewModel(repository, noEdits(), session, gate)
 
         vm.refresh()
         assertFalse(cancelled) // the sync is still waiting on the network

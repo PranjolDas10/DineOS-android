@@ -27,6 +27,9 @@ import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
 import dev.dineos.app.data.AddShifts
 import dev.dineos.app.data.AddStock
+import dev.dineos.app.data.AddEdits
+import dev.dineos.app.data.EditDao
+import dev.dineos.app.data.RecordApi
 import dev.dineos.app.data.ShiftDao
 import dev.dineos.app.data.StockDao
 import dev.dineos.app.data.StockWriteApi
@@ -153,6 +156,10 @@ object AppModule {
     @Singleton
     fun stockWriteApi(retrofit: Retrofit): StockWriteApi = retrofit.create(StockWriteApi::class.java)
 
+    @Provides
+    @Singleton
+    fun recordApi(retrofit: Retrofit): RecordApi = retrofit.create(RecordApi::class.java)
+
     /** Queued waste and check-off photos, named by the op they belong to. App-private, like the
      * receipt photos. */
     @Provides
@@ -167,7 +174,7 @@ object AppModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts).build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "dineos.db").addMigrations(AddOrders, AddUploads, AddStock, AddShifts, AddEdits).build()
 
     @Provides
     fun checklistDao(db: AppDatabase): ChecklistDao = db.checklist()
@@ -183,6 +190,9 @@ object AppModule {
 
     @Provides
     fun shiftDao(db: AppDatabase): ShiftDao = db.shifts()
+
+    @Provides
+    fun editDao(db: AppDatabase): EditDao = db.edits()
 
     /** "Today" and its midnight come from the phone's clock and zone; the phone is at the
      * restaurant. A test passes a fixed clock instead. */
