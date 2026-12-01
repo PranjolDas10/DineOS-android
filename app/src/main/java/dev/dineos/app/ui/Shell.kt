@@ -97,6 +97,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object ScheduleRoute
 @Serializable data object RecipesRoute
 @Serializable data class DishRoute(val id: String)
+@Serializable data object PurchaseOrdersRoute
 @Serializable data object SuppliersRoute
 @Serializable data object WasteLogRoute
 @Serializable data object SyncRoute
@@ -108,7 +109,7 @@ import kotlinx.serialization.Serializable
 /** The screens only owners and managers are offered. */
 private val ManagerRoutes = listOf(
     OrdersRoute::class, ReceiptsRoute::class, ReviewRoute::class, ScheduleRoute::class,
-    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, EditRecordRoute::class,
+    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, EditRecordRoute::class, PurchaseOrdersRoute::class,
 )
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
@@ -279,6 +280,8 @@ fun AppShell(
                         onProve = { nav.navigate(ProofPhotoRoute(it.runId, it.itemId)) },
                         // The Count tab, already on "Low & out".
                         onLowStock = { count.filter(StockFilter.Reorder); openTab(Tab.Count) },
+                        // The suggested orders, for those who place them.
+                        onReorder = if (role.manages) ({ openTab(Tab.More); nav.navigate(PurchaseOrdersRoute) { launchSingleTop = true } }) else null,
                     )
                 }
                 composable<ProofPhotoRoute> { entry ->
@@ -312,6 +315,7 @@ fun AppShell(
                             when (entry) {
                                 MoreEntry.Schedule -> ScheduleRoute
                                 MoreEntry.Recipes -> RecipesRoute
+                                MoreEntry.PurchaseOrders -> PurchaseOrdersRoute
                                 MoreEntry.Suppliers -> SuppliersRoute
                                 MoreEntry.Waste -> WasteLogRoute
                                 MoreEntry.PriceAlerts -> PriceAlertsRoute
@@ -327,6 +331,7 @@ fun AppShell(
                 composable<ScheduleRoute> { ScheduleScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<RecipesRoute> { RecipesScreen(reference, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(DishRoute(it)) }) }
                 composable<DishRoute> { entry -> DishScreen(reference, entry.toRoute<DishRoute>().id, onBack = { nav.popBackStack() }) }
+                composable<PurchaseOrdersRoute> { PurchaseOrdersScreen(onBack = { nav.popBackStack() }) }
                 composable<SuppliersRoute> { SuppliersScreen(edits, onBack = { nav.popBackStack() }, onEdit = if (role.manages) editRecord(RecordKind.Supplier) else null) }
                 composable<WasteLogRoute> { WasteScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<SyncRoute> { SyncScreen(more, onBack = { nav.popBackStack() }) }

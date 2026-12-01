@@ -45,7 +45,7 @@ import javax.inject.Inject
 
 /** The rows of the More screen. A table, so who sees what is one place and a test reads it. */
 enum class MoreEntry(val managersOnly: Boolean) {
-    Schedule(true), Recipes(true), Suppliers(false), Waste(false), PriceAlerts(true), Alerts(false), Sync(false), Settings(false),
+    Schedule(true), Recipes(true), PurchaseOrders(true), Suppliers(false), Waste(false), PriceAlerts(true), Alerts(false), Sync(false), Settings(false),
 }
 
 fun moreEntries(role: Role?): List<MoreEntry> = MoreEntry.entries.filter { !it.managersOnly || role.manages }

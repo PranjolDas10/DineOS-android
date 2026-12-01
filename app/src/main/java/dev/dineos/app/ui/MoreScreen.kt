@@ -155,6 +155,7 @@ fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
 private fun entryLook(entry: MoreEntry): Pair<Int, Int> = when (entry) {
     MoreEntry.Schedule -> R.drawable.lucide_calendar_days to R.string.more_schedule
     MoreEntry.Recipes -> R.drawable.lucide_book_open to R.string.more_recipes
+    MoreEntry.PurchaseOrders -> R.drawable.lucide_shopping_cart to R.string.more_purchase_orders
     MoreEntry.Suppliers -> R.drawable.lucide_truck to R.string.more_suppliers
     MoreEntry.Waste -> R.drawable.lucide_trash to R.string.more_waste
     MoreEntry.PriceAlerts -> R.drawable.lucide_trending_up to R.string.more_price_alerts

@@ -94,6 +94,7 @@ dependencies {
     implementation(libs.navigation.compose)
 
     implementation(libs.hilt.android)
+    implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.work)
     ksp(libs.androidx.hilt.compiler)

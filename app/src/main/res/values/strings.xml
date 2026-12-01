@@ -18,7 +18,8 @@
     <string name="today_low_one">%1$s low</string>
     <string name="today_out_one">%1$s out</string>
     <string name="today_low_left">%1$s left · reorder</string>
-    <string name="today_reorder">Reorder</string>
+    <string name="today_reorder">Needs ordering</string>
+    <string name="today_reorder_action">Reorder</string>
     <string name="today_low_open">See what to reorder</string>
     <plurals name="today_low_more">
         <item quantity="one">+%d more · reorder</item>
@@ -254,7 +255,25 @@
     <!-- More -->
     <string name="more_schedule">Schedule</string>
     <string name="more_recipes">Recipes &amp; costs</string>
+    <string name="more_purchase_orders">Purchase orders</string>
     <string name="more_suppliers">Suppliers</string>
+    <!-- Purchase orders -->
+    <string name="po_empty_title">Nothing to order</string>
+    <string name="po_empty_body">Nothing is below its reorder point. Ingredients show up here once they have a par, a reorder point and a count on the Count tab.</string>
+    <string name="po_no_supplier">No supplier set</string>
+    <string name="po_no_supplier_hint">Pick a default supplier for these ingredients to group them.</string>
+    <string name="po_no_phone">No phone number saved.</string>
+    <string name="po_total_priced">at the last price paid</string>
+    <string name="po_total_unpriced">plus items with no price yet</string>
+    <string name="po_on_hand">%1$s on hand, par %2$s</string>
+    <string name="po_pack_total">× %1$s = %2$s</string>
+    <string name="po_less">One less %1$s</string>
+    <string name="po_more">One more %1$s</string>
+    <string name="po_drop">Drop %1$s from this order</string>
+    <string name="po_share">Share</string>
+    <string name="po_share_title">Order for %1$s</string>
+    <string name="po_reset">Back to suggested</string>
+    <string name="po_nothing">Nothing to order.</string>
     <string name="more_waste">Waste log</string>
     <string name="more_price_alerts">Price alerts</string>
     <string name="more_sync">Sync status</string>
