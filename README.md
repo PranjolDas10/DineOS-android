@@ -128,3 +128,58 @@ Test a notification without Firebase: with the app in the foreground, `adb shell
 ## Icon
 
 The launcher icon is the dashboard's mark: a serving dome on a rule with one green dot (the part you keep). The adaptive icon has a near-black background, a foreground vector sized to the 66 dp safe zone, round and square variants, and a monochrome layer for Android 13 themed icons.
+
+## Release
+
+A signed Play bundle (AAB) needs an upload key, a production API URL, and nothing else. All settings are read from Gradle properties (`-Pdineos.x=...` or `~/.gradle/gradle.properties`) or environment variables; none is in the repo, and `*.jks`, `*.keystore` and `*.p12` are gitignored.
+
+| Setting | Property | Environment variable |
+|---|---|---|
+| Keystore file | `dineos.keystore.path` | `DINEOS_KEYSTORE_PATH` |
+| Keystore password | `dineos.keystore.password` | `DINEOS_KEYSTORE_PASSWORD` |
+| Key alias | `dineos.key.alias` | `DINEOS_KEY_ALIAS` |
+| Key password | `dineos.key.password` | `DINEOS_KEY_PASSWORD` |
+| API base URL | `dineos.apiUrl` | `DINEOS_API_URL` |
+| Version code / name | `dineos.versionCode`, `dineos.versionName` | `DINEOS_VERSION_CODE`, `DINEOS_VERSION_NAME` |
+
+- **No signing settings:** `assembleRelease` still works (CI runs it for R8) and produces an unsigned APK pointing at a placeholder host. It is a build check, not something to install.
+- **All four signing settings:** the release is signed, and the build refuses to run unless the API URL is set and starts with `https://`. The release manifest has no cleartext exception (only the debug build allows `http://10.0.2.2`).
+- **Debug** builds keep defaulting to `http://10.0.2.2:8000/`.
+- **versionCode** must rise on every Play upload. It defaults to the git commit count (full history needed) and CI passes the run number; versionName defaults to `0.1.0`.
+
+### One-time: create the upload key
+
+```
+keytool -genkeypair -v -keystore dineos-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Keep the file and both passwords in a password manager, outside the repo. With Play App Signing (the default for new apps) Google holds the real app signing key, and this one only proves uploads are yours; if it is lost, Play support can reset the upload key.
+
+### Build the bundle
+
+```
+export DINEOS_KEYSTORE_PATH=/path/to/dineos-upload.jks DINEOS_KEYSTORE_PASSWORD=... DINEOS_KEY_ALIAS=upload DINEOS_KEY_PASSWORD=...
+export DINEOS_API_URL=https://api.your-domain.example/
+./gradlew bundleRelease          # app/build/outputs/bundle/release/app-release.aab
+jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+```
+
+In CI, the `bundle` job (pushes to `main` only, never pull requests) builds and uploads the signed AAB as a workflow artifact when these repository secrets exist, and skips otherwise: `DINEOS_KEYSTORE_BASE64` (`base64 -w0 dineos-upload.jks`), `DINEOS_KEYSTORE_PASSWORD`, `DINEOS_KEY_ALIAS`, `DINEOS_KEY_PASSWORD`, `DINEOS_API_URL`.
+
+### Play Console, internal testing
+
+1. Create a Play Console developer account and an app (package `dev.dineos.app`). Accept Play App Signing when asked.
+2. Complete the required App content forms: privacy policy URL, Data safety, app access (give reviewers the demo account), ads (none), content rating, target audience.
+3. Testing > Internal testing > create a release, upload the AAB, add testers by email list, and share the opt-in link. Internal tracks have no review wait, so a new build reaches testers within minutes.
+4. To promote later: Closed testing, then Production. Personal developer accounts created after November 2023 must run a closed test with at least 12 testers for 14 days before Production access, so plan for that.
+
+### Privacy policy and Data safety notes
+
+Publish a policy page at a public URL before submitting. What the app does, to declare accurately:
+
+- **Collected and sent to the DineOS server (encrypted in transit, https):** account email and sign-in tokens; restaurant data the user enters or scans (stock counts, waste, checklist check-offs, supplier details, shifts); receipt and waste photos the user takes or picks, uploaded to the restaurant's storage; the Firebase push token, if push is enabled.
+- **Camera:** used only when the user opens Scan or attaches proof photos; photos leave the device only when the user sends them. No background capture.
+- **Notifications:** Android 13+ runtime permission, asked after sign-in; used for checklist, low-stock and price alerts.
+- **On the device only:** a Room database of the restaurant's data for offline use, and sign-in tokens encrypted with an Android Keystore key. Backup is disabled.
+- **Not collected:** location, contacts, advertising ID, analytics SDKs. Data is not sold. Firebase Cloud Messaging (Google) receives the push token to deliver alerts.
+- **Deletion:** state how a user requests account and data deletion (Play requires a link or contact for apps with accounts).

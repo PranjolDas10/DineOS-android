@@ -6,3 +6,6 @@ local.properties
 .kotlin/
 captures/
 app/google-services.json
+*.jks
+*.keystore
+*.p12

@@ -21,3 +21,45 @@ jobs:
       # Generates the API client from contract/openapi.json, compiles, runs JVM unit tests and lint.
       # assembleRelease runs R8, so a dependency bump that breaks shrinking fails here, not on a phone.
       - run: ./gradlew testDebugUnitTest assembleDebug assembleRelease lintDebug --console=plain
+
+  # Signed Play bundle. Skips cleanly (green, nothing built) until the five secrets below exist.
+  # Never runs for pull requests, so a PR cannot read the signing key.
+  bundle:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - id: secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.DINEOS_KEYSTORE_BASE64 }}
+          API_URL: ${{ secrets.DINEOS_API_URL }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$API_URL" ]; then echo "have=true" >> "$GITHUB_OUTPUT"; else echo "No signing secrets: skipping the signed bundle."; fi
+      - if: steps.secrets.outputs.have == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: steps.secrets.outputs.have == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.secrets.outputs.have == 'true'
+        uses: gradle/actions/setup-gradle@v4
+      - if: steps.secrets.outputs.have == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.DINEOS_KEYSTORE_BASE64 }}
+          DINEOS_KEYSTORE_PASSWORD: ${{ secrets.DINEOS_KEYSTORE_PASSWORD }}
+          DINEOS_KEY_ALIAS: ${{ secrets.DINEOS_KEY_ALIAS }}
+          DINEOS_KEY_PASSWORD: ${{ secrets.DINEOS_KEY_PASSWORD }}
+          DINEOS_API_URL: ${{ secrets.DINEOS_API_URL }}
+          DINEOS_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          DINEOS_KEYSTORE_PATH="$RUNNER_TEMP/upload.jks" ./gradlew bundleRelease --console=plain
+      - if: steps.secrets.outputs.have == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dineos-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
