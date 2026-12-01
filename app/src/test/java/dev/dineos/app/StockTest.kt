@@ -14,6 +14,7 @@ import dev.dineos.app.data.EditDao
 import dev.dineos.app.data.RefusedOps
 import dev.dineos.app.data.StockDao
 import dev.dineos.app.data.StockItem
+import dev.dineos.app.data.groupByArea
 import dev.dineos.app.data.StockRepository
 import dev.dineos.app.data.StockRow
 import dev.dineos.app.data.StockStatus
@@ -151,7 +152,7 @@ class StockSyncTest {
     @Before
     fun start() {
         storage.start()
-        coEvery { api.listStock() } returns Response.success(listOf(StockLevelOut(paneer, "Paneer", BaseUnit.g, "3000", "5000", "1000", StockLevelOut.Status.ok, null)))
+        coEvery { api.listStock() } returns Response.success(listOf(StockLevelOut(paneer, "Paneer", BaseUnit.g, StockLevelOut.StorageArea.walk_in, "3000", "5000", "1000", StockLevelOut.Status.ok, null)))
     }
 
     @After
@@ -172,6 +173,8 @@ class StockSyncTest {
 
         assertEquals(listOf("c1" to "3000.5"), sent.captured.counts.map { it.id to it.countedQty })
         assertTrue(dao.counts.value.isEmpty())
+        // The pull keeps the shelf, so Count can group offline.
+        assertEquals("walk_in", dao.stock.value.single().storageArea)
         assertEquals(listOf("3000"), dao.stock.value.map { it.onHand })
     }
 
@@ -377,4 +380,31 @@ class FakeStockDao : StockDao() {
     override suspend fun deleteWaste(ids: List<String>) { waste.value = waste.value.filterNot { it.id in ids } }
     override suspend fun clearStock() { stock.value = emptyList() }
     override suspend fun insert(rows: List<StockRow>) { stock.value += rows }
+}
+
+class StorageAreaTest {
+    private fun item(name: String, area: String) = StockItem(name, name, "g", null, null, null, StockStatus.Ok, null, area)
+
+    @Test
+    fun `shelves come in walk-through order, items by name, and an unknown shelf comes last`() {
+        val grouped = groupByArea(listOf(item("Salt", "dry"), item("Peas", "freezer"), item("Milk", "walk_in"), item("Gin", "bar"), item("Foil", "other"), item("Ale", "bar"), item("Ghee", "pantry_2")))
+        assertEquals(listOf("walk_in", "freezer", "dry", "bar", "other", "pantry_2"), grouped.map { it.first })
+        assertEquals(listOf("Ale", "Gin"), grouped.first { it.first == "bar" }.second.map { it.name })
+    }
+
+    @Test
+    fun `the filter keeps working inside the groups, and an empty shelf shows no header`() {
+        val items = listOf(item("Milk", "walk_in"), item("Salt", "dry").copy(status = StockStatus.Low))
+        val reorder = groupByArea(items.filter(StockFilter.Reorder::keeps))
+        assertEquals(listOf("dry"), reorder.map { it.first })
+    }
+
+    @Test
+    fun `the area survives the pending ops, and ops for an ingredient the list no longer has are ignored`() {
+        val row = stockRow("Milk", "1000").copy(storageArea = "walk_in")
+        val gone = count("02", "archived-ingredient", "500") // archived on the server: not in GET /v1/stock any more
+        val shown = withPending(listOf(row), listOf(count("01", "Milk", "2000"), gone), emptyList())
+        assertEquals(listOf("walk_in"), shown.map { it.storageArea })
+        assertEquals(BigDecimal("2000"), shown.single().onHand)
+    }
 }

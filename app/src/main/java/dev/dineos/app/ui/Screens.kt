@@ -95,6 +95,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.app.R
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.ui.theme.LocalTokens
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -372,6 +373,19 @@ private fun RunHeader(run: RunUi) {
     HorizontalDivider()
 }
 
+/** "Priya · 21:42" under a ticked item; just the time while my own tick hasn't synced (no name
+ * yet), nothing for an item nobody has ticked. */
+@Composable
+private fun checkedLine(row: ItemRow): String? {
+    if (!row.checked) return null
+    val at = row.checkedAt?.let { runCatching { Clock.format(Instant.parse(it).atZone(ZoneId.systemDefault())) }.getOrNull() }
+    val by = row.checkedBy?.takeIf { it.isNotBlank() }
+    return when {
+        by != null && at != null -> stringResource(R.string.checked_by_at, by, at)
+        else -> by ?: at
+    }
+}
+
 /** The line is the target (wet hands, one thumb): 64dp tall, edge to edge, with a 56dp camera
  * button at the end for photo proof, which also checks the item off. */
 @Composable
@@ -397,13 +411,15 @@ private fun ItemLine(row: ItemRow, onToggle: () -> Unit, onProve: () -> Unit) {
                 if (row.checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(16.dp))
-            Text(
-                row.label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                textDecoration = if (row.checked) TextDecoration.LineThrough else null,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (row.checked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (row.checked) TextDecoration.LineThrough else null,
+                )
+                checkedLine(row)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             if (row.photo) {
                 Status(ImageVector.vectorResource(R.drawable.lucide_image), stringResource(R.string.check_photo), tokens.ok, Modifier.padding(start = 8.dp), maxLines = 1)
             }

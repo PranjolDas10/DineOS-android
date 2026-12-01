@@ -107,7 +107,7 @@ class RefusedStockTest {
     @Before
     fun setUp() {
         dao.stock.value = listOf(StockRow(paneer.toString(), "Paneer", "g", "3000", "5000", "1000", "ok", null))
-        coEvery { api.listStock() } returns Response.success(listOf(StockLevelOut(paneer, "Paneer", BaseUnit.g, "3000", "5000", "1000", StockLevelOut.Status.ok, null)))
+        coEvery { api.listStock() } returns Response.success(listOf(StockLevelOut(paneer, "Paneer", BaseUnit.g, StockLevelOut.StorageArea.walk_in, "3000", "5000", "1000", StockLevelOut.Status.ok, null)))
     }
 
     private fun repository() = StockRepository(

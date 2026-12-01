@@ -30,6 +30,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -235,5 +236,25 @@ class CheckBatchTest {
         assertTrue(repo.offline.value)
         coVerify(exactly = 0) { dao.delete(any()) }
         coVerify(exactly = 0) { prefs.setLastSync(any()) }
+    }
+}
+
+class CheckedByMergeTest {
+    private val server = ItemRow("run", "fryer", "Closing", "2026-11-15T04:00:00Z", 0, "Fryer", true, false, "Priya", "2026-11-15T02:42:00Z")
+
+    @Test
+    fun `the server's name and time stand while nothing is unsent`() {
+        assertEquals(server, merge(listOf(server), emptyList()).single())
+    }
+
+    @Test
+    fun `my own unsent tick has a time but no name, and an unsent untick has neither`() {
+        val unchecked = server.copy(checked = false, checkedBy = null, checkedAt = null)
+        val mine = merge(listOf(unchecked), listOf(PendingCheck("01", "run", "fryer", true, "2026-11-15T03:00:00Z"))).single()
+        assertNull(mine.checkedBy)
+        assertEquals("2026-11-15T03:00:00Z", mine.checkedAt)
+        val undone = merge(listOf(server), listOf(PendingCheck("01", "run", "fryer", false, "2026-11-15T03:00:00Z"))).single()
+        assertNull(undone.checkedBy)
+        assertNull(undone.checkedAt)
     }
 }

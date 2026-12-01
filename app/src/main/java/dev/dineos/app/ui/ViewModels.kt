@@ -106,7 +106,7 @@ sealed interface SyncState {
 
 /** One shift as the screen shows it, in the restaurant's zone. An empty [name] is a shift whose
  * person is no longer on the staff list. */
-data class ShiftUi(val id: String, val name: String, val start: ZonedDateTime, val end: ZonedDateTime, val note: String?)
+data class ShiftUi(val id: String, val name: String, val start: ZonedDateTime, val end: ZonedDateTime, val note: String?, val role: String? = null)
 
 data class TodayUi(
     val runs: List<RunUi> = emptyList(),
@@ -129,7 +129,7 @@ fun todaysShifts(rows: List<ShiftRow>, now: Instant): List<ShiftUi> =
     rows.mapNotNull { row ->
         val zone = runCatching { ZoneId.of(row.zone) }.getOrNull() ?: return@mapNotNull null
         if (row.day != now.atZone(zone).toLocalDate().toString()) return@mapNotNull null
-        ShiftUi(row.id, row.staffName, Instant.ofEpochMilli(row.startsAt).atZone(zone), Instant.ofEpochMilli(row.endsAt).atZone(zone), row.note)
+        ShiftUi(row.id, row.staffName, Instant.ofEpochMilli(row.startsAt).atZone(zone), Instant.ofEpochMilli(row.endsAt).atZone(zone), row.note, row.role)
     }.sortedWith(compareBy({ it.start.toInstant() }, { it.name.lowercase() }))
 
 /** Rows arrive sorted by due time, run, position; consecutive rows of one run form the run.

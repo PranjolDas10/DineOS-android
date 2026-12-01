@@ -36,13 +36,16 @@ fun shownValue(kind: RecordKind, field: String, stored: String?, unit: String?):
     else -> stored
 }
 
-/** What the owner typed, as the API stores it; blank is "not set". Null when it isn't a value
+private val EmailShape = Regex("""^[^@\s]+@[^@\s]+$""")
+
+/** What the owner typed, as the API stores it; blank is "not set". Failure when it isn't a value
  * this field can take (letters in a quantity, a blank name), so the form can't be saved. */
 fun storedValue(kind: RecordKind, field: String, typed: String, unit: String?): Result<String?> {
     val text = typed.trim()
     return when (kind.fields.getValue(field)) {
         FieldType.Text -> if (text.isEmpty()) Result.failure(IllegalArgumentException(field)) else Result.success(text)
-        FieldType.OptionalText -> Result.success(text.ifEmpty { null })
+        // The API's rule for an email (SupplierUpdate): a refused edit would only come back later.
+        FieldType.OptionalText -> if (field == "email" && text.isNotEmpty() && !EmailShape.matches(text)) Result.failure(IllegalArgumentException(field)) else Result.success(text.ifEmpty { null })
         FieldType.Qty -> when {
             text.isEmpty() -> Result.success(null)
             else -> parseAmount(text)?.let { Result.success(CountUnit.of(unit.orEmpty()).toBase(it).toPlainString()) }

@@ -11,6 +11,7 @@ import dev.dineos.app.data.EditableRecord
 import dev.dineos.app.data.FieldConflict
 import dev.dineos.app.data.Fields
 import dev.dineos.app.data.PendingEdit
+import dev.dineos.app.data.values
 import dev.dineos.app.data.RecordApi
 import dev.dineos.app.data.RecordKind
 import dev.dineos.app.data.RecordRow
@@ -357,6 +358,24 @@ class EditViewModelTest {
         assertTrue(storedValue(RecordKind.Ingredient, "par_level", "lots", "g").isFailure)
         assertTrue(storedValue(RecordKind.Supplier, "name", " ", null).isFailure)
         assertNull(storedValue(RecordKind.Supplier, "phone", "", null).getOrThrow())
+        // Contact fields: optional, and an email must look like one (the API's own rule), so a bad
+        // address is caught on the phone instead of coming back later as a refused edit.
+        assertNull(storedValue(RecordKind.Supplier, "contact_name", " ", null).getOrThrow())
+        assertNull(storedValue(RecordKind.Supplier, "email", "", null).getOrThrow())
+        assertEquals("orders@fresh.example", storedValue(RecordKind.Supplier, "email", " orders@fresh.example ", null).getOrThrow())
+        assertTrue(storedValue(RecordKind.Supplier, "email", "orders at fresh", null).isFailure)
+    }
+
+    @Test
+    fun `a supplier record keeps its contact name and email, null when the server has none`() {
+        val json = kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"s1","version":3,"name":"Fresh Co","phone":null,"contact_name":"Dana","email":"orders@fresh.example"}""") as kotlinx.serialization.json.JsonObject
+        val values = RecordKind.Supplier.row(json).values
+        assertEquals("Dana", values["contact_name"])
+        assertEquals("orders@fresh.example", values["email"])
+        assertNull(values["phone"])
+        // A record cached before this build has no such keys: they read as not set.
+        val old = kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"s1","version":3,"name":"Fresh Co"}""") as kotlinx.serialization.json.JsonObject
+        assertNull(RecordKind.Supplier.row(old).values["email"])
     }
 
 }

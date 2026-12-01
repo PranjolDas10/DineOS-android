@@ -133,6 +133,7 @@ private fun ShiftLine(shift: ShiftUi) {
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(shift.name.ifEmpty { stringResource(R.string.shift_unknown) }, style = MaterialTheme.typography.bodyLarge)
+            shift.role?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             shift.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Text(

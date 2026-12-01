@@ -34,6 +34,7 @@ data class ShiftRow(
     val note: String?,
     val day: String, // the restaurant's local day, "2026-11-29"
     val zone: String, // IANA id
+    val role: String? = null, // "Line cook": on the shift, not the person
 )
 
 @Dao
@@ -66,7 +67,7 @@ val AddShifts = object : Migration(4, 5) {
 }
 
 /** One shift of a browsed week. An empty [name] is a person no longer on the staff list. */
-data class WeekShift(val id: String, val name: String, val start: Instant, val end: Instant, val note: String?)
+data class WeekShift(val id: String, val name: String, val start: Instant, val end: Instant, val note: String?, val role: String? = null)
 
 /** Today's shifts, read-only on the phone (the week is built on the dashboard). The screen reads
  * the cache; [load] fills it. */
@@ -100,6 +101,7 @@ class ScheduleRepository @Inject constructor(
                     note = it.note?.takeIf(String::isNotBlank),
                     day = day.toString(),
                     zone = zone.id,
+                    role = it.role?.takeIf(String::isNotBlank),
                 )
             },
         )
@@ -123,6 +125,7 @@ class ScheduleRepository @Inject constructor(
                 OffsetDateTime.parse(it.startsAt).toInstant(),
                 OffsetDateTime.parse(it.endsAt).toInstant(),
                 it.note?.takeIf(String::isNotBlank),
+                it.role?.takeIf(String::isNotBlank),
             )
         }.sortedWith(compareBy({ it.start }, { it.name.lowercase() }))
     } catch (_: IOException) {

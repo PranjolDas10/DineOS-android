@@ -26,6 +26,9 @@ data class ItemRow(
     val checked: Boolean,
     // A photo proves the latest check: the server's, or one taken here and not yet sent.
     @ColumnInfo(defaultValue = "0") val photo: Boolean = false,
+    // Who ticked it and when (device time), from the server; null while unchecked or unknown.
+    val checkedBy: String? = null,
+    val checkedAt: String? = null,
 )
 
 /** A check or uncheck made on this phone that the server hasn't confirmed yet. `id` is a
@@ -66,7 +69,8 @@ fun merge(server: List<ItemRow>, pending: List<PendingCheck>, photos: List<Pendi
             // synced but which hasn't been attached yet.
             null -> row.copy(photo = row.photo || key in proved)
             // The server will show a photo only for the latest check, so the latest op decides.
-            else -> row.copy(checked = op.checked, photo = op.checked && op.id in photoIds)
+            // My unsent tick has no name yet, only the time it happened.
+            else -> row.copy(checked = op.checked, photo = op.checked && op.id in photoIds, checkedBy = null, checkedAt = if (op.checked) op.checkedAt else null)
         }
     }
 }
@@ -150,7 +154,7 @@ abstract class ChecklistDao {
         PendingPhoto::class, StockRow::class, PendingCount::class, PendingWaste::class, ShiftRow::class,
         RecordRow::class, PendingEdit::class, RefusedOp::class, OrderItemRow::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
