@@ -60,6 +60,8 @@ private fun fieldLabel(field: String): Int = when (field) {
     "par_level" -> R.string.field_par_level
     "reorder_point" -> R.string.field_reorder_point
     "name" -> R.string.field_name
+    "contact_name" -> R.string.field_contact_name
+    "email" -> R.string.field_email
     else -> R.string.field_phone
 }
 
@@ -132,8 +134,8 @@ private fun EditForm(record: EditableRecord, onSave: (Map<String, String>) -> Un
                 label = { Text(stringResource(fieldLabel(field))) },
                 singleLine = true,
                 isError = errors.getValue(field),
-                supportingText = if (errors.getValue(field)) ({ Text(stringResource(R.string.edit_name_required)) }) else null,
-                keyboardOptions = KeyboardOptions(keyboardType = if (field == "phone") KeyboardType.Phone else KeyboardType.Text),
+                supportingText = if (errors.getValue(field)) ({ Text(stringResource(if (field == "email") R.string.edit_email_invalid else R.string.edit_name_required)) }) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = when (field) { "phone" -> KeyboardType.Phone; "email" -> KeyboardType.Email; else -> KeyboardType.Text }),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -249,7 +251,7 @@ private fun FieldChoice(ui: ConflictUi, c: FieldConflict, choice: Choice?, onCho
                     label = { Text(stringResource(fieldLabel(c.field))) },
                     singleLine = true,
                     isError = invalid,
-                    supportingText = if (invalid) ({ Text(stringResource(R.string.edit_name_required)) }) else null,
+                    supportingText = if (invalid) ({ Text(stringResource(if (c.field == "email") R.string.edit_email_invalid else R.string.edit_name_required)) }) else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

@@ -89,7 +89,7 @@ class ChecklistRepository @Inject constructor(
             dao.replace(
                 today.runs.flatMap { run ->
                     run.items.mapIndexedNotNull { position, item ->
-                        item.id?.let { ItemRow(run.id.toString(), it.toString(), run.name, run.dueAt, position, item.label, item.checked, item.photoUrl != null) }
+                        item.id?.let { ItemRow(run.id.toString(), it.toString(), run.name, run.dueAt, position, item.label, item.checked, item.photoUrl != null, item.checkedBy?.takeIf { item.checked }, item.checkedAt?.takeIf { item.checked }) }
                     }
                 },
             )

@@ -9,6 +9,8 @@ import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,6 +162,7 @@ private fun ShiftRow(shift: WeekShift, zone: ZoneId) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f)) {
             Text(shift.name.ifEmpty { stringResource(R.string.shift_unknown) }, style = MaterialTheme.typography.bodyLarge)
+            shift.role?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             shift.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Text(
@@ -329,11 +332,28 @@ fun SuppliersScreen(vm: EditViewModel, onBack: () -> Unit, onEdit: ((String) -> 
 private fun SupplierRow(supplier: SupplierItem, onEdit: (() -> Unit)?) {
     val context = LocalContext.current
     val phone = supplier.phone?.takeIf { it.isNotBlank() }
+    val email = supplier.email?.takeIf { it.isNotBlank() }
     val edited = supplier.edited
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(supplier.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            supplier.contactName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Text(phone ?: stringResource(R.string.suppliers_no_phone), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (email != null) {
+                // A 48dp-tall target: the address is the link, and it opens the mail app addressed.
+                val send = stringResource(R.string.suppliers_email, supplier.name)
+                Text(
+                    email,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).clickable(onClickLabel = send) {
+                        try { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null))) } catch (_: ActivityNotFoundException) { }
+                    },
+                )
+            }
             if (edited) Status(Icons.Rounded.Refresh, stringResource(R.string.edit_pending), LocalTokens.current.fgMuted)
         }
         if (onEdit != null) {

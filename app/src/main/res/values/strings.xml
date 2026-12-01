@@ -422,6 +422,16 @@
     <string name="field_reorder_point">Reorder point</string>
     <string name="field_name">Name</string>
     <string name="field_phone">Phone</string>
+    <string name="field_contact_name">Contact name</string>
+    <string name="field_email">Email</string>
+    <string name="edit_email_invalid">Enter an email like name@example.com</string>
+    <string name="area_walk_in">Walk-in</string>
+    <string name="area_freezer">Freezer</string>
+    <string name="area_dry">Dry storage</string>
+    <string name="area_bar">Bar</string>
+    <string name="area_other">Other</string>
+    <string name="suppliers_email">Email %s</string>
+    <string name="checked_by_at">%1$s · %2$s</string>
     <string name="value_not_set">Not set</string>
     <string name="edit_limits">Edit par &amp; reorder</string>
     <string name="edit_limits_title">Par &amp; reorder</string>

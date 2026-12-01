@@ -51,7 +51,7 @@ enum class RecordKind(val path: String, val fields: Map<String, FieldType>, val 
     // edit them, so only managers' phones keep the snapshot.
     Ingredient("ingredients", mapOf("par_level" to FieldType.Qty, "reorder_point" to FieldType.Qty), managersOnly = true),
     // Staff read suppliers too (the Suppliers screen lists them), so every phone keeps the list.
-    Supplier("suppliers", mapOf("name" to FieldType.Text, "phone" to FieldType.OptionalText), managersOnly = false),
+    Supplier("suppliers", mapOf("name" to FieldType.Text, "phone" to FieldType.OptionalText, "contact_name" to FieldType.OptionalText, "email" to FieldType.OptionalText), managersOnly = false),
     ;
 
     /** One spelling per value, so equal values compare equal: decimals without trailing zeros,
@@ -262,7 +262,7 @@ interface RecordApi {
 }
 
 /** A supplier as the list shows it: [edited] while a change of mine hasn't reached the server. */
-data class SupplierItem(val id: String, val name: String, val phone: String?, val edited: Boolean)
+data class SupplierItem(val id: String, val name: String, val phone: String?, val edited: Boolean, val contactName: String? = null, val email: String? = null)
 
 /** A record as an edit form shows it: the server's copy with my queued changes on top. */
 data class EditableRecord(val kind: RecordKind, val id: String, val label: String, val unit: String?, val values: Fields, val pending: Boolean, val conflict: Boolean)
@@ -302,7 +302,7 @@ class EditRepository @Inject constructor(
         rows.map { row ->
             val edit = mine[row.id]
             val values = row.values + edit?.mineFields.orEmpty()
-            SupplierItem(row.id, values["name"] ?: row.label, values["phone"], edit != null)
+            SupplierItem(row.id, values["name"] ?: row.label, values["phone"], edit != null, values["contact_name"], values["email"])
         }.sortedBy { it.name.lowercase() }
     }
 

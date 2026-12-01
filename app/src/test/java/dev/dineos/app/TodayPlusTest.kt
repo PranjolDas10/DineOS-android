@@ -41,6 +41,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -74,7 +75,7 @@ class TodayPlusRulesTest {
     @Test
     fun `shifts show in the restaurant zone, earliest first, and only for its today`() {
         val rows = listOf(
-            ShiftRow("b", "Arjun", millis("2026-11-29T22:00:00Z"), millis("2026-11-30T04:00:00Z"), "Closer", "2026-11-29", NY),
+            ShiftRow("b", "Arjun", millis("2026-11-29T22:00:00Z"), millis("2026-11-30T04:00:00Z"), "Closer", "2026-11-29", NY, role = "Closer"),
             ShiftRow("a", "Priya", millis("2026-11-29T21:00:00Z"), millis("2026-11-30T04:00:00Z"), null, "2026-11-29", NY),
             ShiftRow("old", "Gone", millis("2026-11-28T21:00:00Z"), millis("2026-11-29T04:00:00Z"), null, "2026-11-28", NY),
         )
@@ -83,6 +84,8 @@ class TodayPlusRulesTest {
         assertEquals(listOf("Priya", "Arjun"), shown.map { it.name })
         assertEquals(16, shown.first().start.hour) // 21:00Z is 4 pm there, whatever the phone's zone
         assertEquals("Closer", shown.last().note)
+        assertEquals("Closer", shown.last().role)
+        assertNull(shown.first().role)
         // Seven hours later it is the 30th in New York, so the 29th's shifts are no longer today's.
         assertTrue(todaysShifts(rows, Instant.parse("2026-11-30T06:00:00Z")).isEmpty())
     }
@@ -95,8 +98,8 @@ class ScheduleRepositoryTest {
     private val priya = UUID(1, 1)
     private val arjun = UUID(1, 2)
 
-    private fun shift(id: Long, staff: UUID, start: String, end: String, note: String? = null) =
-        ShiftOut(id = UUID(9, id), staffId = staff, startsAt = start, endsAt = end, hourlyRateCents = 1500, note = note, version = 1)
+    private fun shift(id: Long, staff: UUID, start: String, end: String, note: String? = null, role: String? = null) =
+        ShiftOut(id = UUID(9, id), staffId = staff, startsAt = start, endsAt = end, hourlyRateCents = 1500, note = note, role = role, version = 1)
 
     private fun staff(id: UUID, name: String) = StaffOut(id, name, 1500, true, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
 
@@ -108,7 +111,7 @@ class ScheduleRepositoryTest {
         val start = slot<String>()
         val end = slot<String>()
         coEvery { api.listShifts(capture(start), capture(end)) } returns Response.success(
-            ShiftList(listOf(shift(1, priya, "2026-11-29T21:00:00Z", "2026-11-30T04:00:00Z", "Front"), shift(2, arjun, "2026-11-29T22:00:00Z", "2026-11-30T04:00:00Z"))),
+            ShiftList(listOf(shift(1, priya, "2026-11-29T21:00:00Z", "2026-11-30T04:00:00Z", "Front", "Line cook"), shift(2, arjun, "2026-11-29T22:00:00Z", "2026-11-30T04:00:00Z"))),
         )
         // Two pages of staff: the second one is fetched with the first's cursor.
         coEvery { api.listStaff(null, any()) } returns Response.success(PageStaffOut(listOf(staff(priya, "Priya")), arjun))
@@ -124,6 +127,8 @@ class ScheduleRepositoryTest {
         assertEquals(listOf("Priya", "Arjun"), saved.captured.map { it.staffName })
         assertEquals(listOf(NY, NY), saved.captured.map { it.zone })
         assertEquals("Front", saved.captured.first().note)
+        assertEquals("Line cook", saved.captured.first().role)
+        assertNull(saved.captured.last().role)
         assertEquals("2026-11-29", saved.captured.first().day)
     }
 

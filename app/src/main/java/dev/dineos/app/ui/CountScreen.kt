@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -82,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import dev.dineos.app.R
 import dev.dineos.app.data.StockItem
+import dev.dineos.app.data.groupByArea
 import dev.dineos.app.data.StockStatus
 import dev.dineos.app.ui.theme.LocalTokens
 import kotlinx.coroutines.launch
@@ -91,7 +93,7 @@ import java.math.BigDecimal
 /** Owner in the walk-in, wet hands, one thumb: every row is a 72dp target that opens a count
  * with big steppers, a count is saved on the phone the moment it's made, and the chip says
  * whether the server has it yet. Waste, the other thing done here, is the one FAB. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((String) -> Unit)? = null) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -134,7 +136,11 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((St
                         }
                     }
                 }
-                items(ui.shown, key = { it.ingredientId }) { item -> StockLine(item, onOpen = { vm.openCount(item.ingredientId) }) }
+                // One sticky header per shelf, so a long list still says where you are standing.
+                groupByArea(ui.shown).forEach { (area, rows) ->
+                    stickyHeader(key = "area-$area") { AreaHeader(area, rows.size) }
+                    items(rows, key = { it.ingredientId }) { item -> StockLine(item, onOpen = { vm.openCount(item.ingredientId) }) }
+                }
             }
         }
     }
@@ -180,6 +186,29 @@ private fun Filters(ui: CountUi, onSelect: (StockFilter) -> Unit) {
                 modifier = Modifier.heightIn(min = 48.dp),
             )
         }
+    }
+}
+
+@StringRes
+private fun areaLabel(area: String): Int? = when (area) {
+    "walk_in" -> R.string.area_walk_in
+    "freezer" -> R.string.area_freezer
+    "dry" -> R.string.area_dry
+    "bar" -> R.string.area_bar
+    "other" -> R.string.area_other
+    else -> null
+}
+
+/** Opaque, so rows scrolling under it don't show through. */
+@Composable
+private fun AreaHeader(area: String, count: Int) {
+    val name = areaLabel(area)?.let { stringResource(it) } ?: area.replace('_', ' ').replaceFirstChar(Char::uppercase)
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() },
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
+        Text("$count", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -54,7 +54,7 @@ import java.math.BigDecimal
 import java.util.UUID
 
 private fun ingredient(name: String, unit: BaseUnit) =
-    IngredientOut(id = UUID.nameUUIDFromBytes(name.toByteArray()), name = name, baseUnit = unit, defaultSupplierId = null, parLevel = null, reorderPoint = null, version = 1, createdAt = "", updatedAt = "")
+    IngredientOut(id = UUID.nameUUIDFromBytes(name.toByteArray()), name = name, baseUnit = unit, defaultSupplierId = null, parLevel = null, reorderPoint = null, storageArea = IngredientOut.StorageArea.other, archivedAt = null, version = 1, createdAt = "", updatedAt = "")
 
 private fun line(n: Int, description: String, qty: String, unit: String, cents: Int, confidence: String) = ReceiptLineOut(
     id = UUID(0, n.toLong()),

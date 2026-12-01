@@ -1,5 +1,6 @@
 package dev.dineos.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -45,6 +46,7 @@ data class StockRow(
     val reorderPoint: String?,
     val status: String,
     val countedAt: String?,
+    @ColumnInfo(defaultValue = "'other'") val storageArea: String = "other", // walk_in, freezer, dry, bar, other
 )
 
 /** A shelf count made on this phone and not yet confirmed. A count is "there are N", not "N
@@ -95,6 +97,7 @@ data class StockItem(
     val reorderPoint: BigDecimal?,
     val status: StockStatus,
     val change: BigDecimal?,
+    val storageArea: String = "other",
 )
 
 /** Applies unsent counts and waste in the order they were made (UUIDv7 ids sort by time): a
@@ -119,9 +122,20 @@ fun withPending(rows: List<StockRow>, counts: List<PendingCount>, waste: List<Pe
             reorderPoint = reorder,
             status = if (mine == null) StockStatus.valueOf(row.status.replaceFirstChar(Char::uppercase)) else stockStatus(onHand, reorder),
             change = if (mine == null) null else (onHand ?: BigDecimal.ZERO) - (server ?: BigDecimal.ZERO),
+            storageArea = row.storageArea,
         )
     }
 }
+
+/** The shelves, in the order a walk through the kitchen visits them. An area the server adds later
+ * sorts after these, by name, so it still shows up. */
+val StorageAreas = listOf("walk_in", "freezer", "dry", "bar", "other")
+
+/** Items grouped by storage area, areas in [StorageAreas] order, items by name inside each. */
+fun groupByArea(items: List<StockItem>): List<Pair<String, List<StockItem>>> =
+    items.groupBy { it.storageArea }.toList()
+        .sortedWith(compareBy({ StorageAreas.indexOf(it.first).let { i -> if (i < 0) StorageAreas.size else i } }, { it.first }))
+        .map { (area, list) -> area to list.sortedBy { it.name.lowercase() } }
 
 /** Par and reorder point as this phone's queued edits set them, so the list, the filter and the
  * Today card show an edit before it syncs. Status follows the new reorder point. */
@@ -136,7 +150,7 @@ fun withEdits(items: List<StockItem>, edits: List<PendingEdit>): List<StockItem>
     }
 }
 
-fun StockLevelOut.toRow() = StockRow(ingredientId.toString(), name, baseUnit.value, onHand, parLevel, reorderPoint, status.value, countedAt)
+fun StockLevelOut.toRow() = StockRow(ingredientId.toString(), name, baseUnit.value, onHand, parLevel, reorderPoint, status.value, countedAt, storageArea.value)
 
 @Dao
 abstract class StockDao {
@@ -188,6 +202,17 @@ abstract class StockDao {
         deleteWaste(waste)
         clearStock()
         insert(rows)
+    }
+}
+
+/** Version 9 adds the storage area to the stock cache, so Count groups by shelf offline. The old
+ * rows say "other" until the next sync (which replaces them) fills the real area. */
+val AddStorageArea = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `stock` ADD COLUMN `storageArea` TEXT NOT NULL DEFAULT 'other'")
+        db.execSQL("ALTER TABLE `shifts` ADD COLUMN `role` TEXT")
+        db.execSQL("ALTER TABLE `checklist_items` ADD COLUMN `checkedBy` TEXT")
+        db.execSQL("ALTER TABLE `checklist_items` ADD COLUMN `checkedAt` TEXT")
     }
 }
 
