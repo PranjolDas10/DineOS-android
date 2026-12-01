@@ -1233,7 +1233,7 @@
           "inventory"
         ],
         "summary": "List Stock Movements",
-        "description": "Movement history, oldest first, optionally for one ingredient.",
+        "description": "Movement history, newest first, optionally for one ingredient.",
         "operationId": "list_stock_movements",
         "security": [
           {
@@ -2430,6 +2430,7 @@
           "receipts"
         ],
         "summary": "List Receipts",
+        "description": "Newest first; pass `next_cursor` back as `cursor` for the next, older page.",
         "operationId": "list_receipts",
         "security": [
           {
@@ -3999,6 +4000,57 @@
                   "$ref": "#/components/schemas/UnmatchedSales"
                 }
               }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orders/stream": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Stream Orders",
+        "description": "Live feed of order changes as Server-Sent Events: `event: order`, `id:` = the order\nevent id, `data:` = {\"result\": new|updated|resync, \"event_id\", \"order\": OrderOut}.\nA comment line every 15 s keeps idle connections open. Reconnect with Last-Event-ID to\nget the changes you missed first (as result \"resync\"). The stream ends when the access\ntoken expires; reconnect with a fresh one.",
+        "operationId": "stream_orders",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "last-event-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {}
             }
           },
           "422": {
@@ -5758,13 +5810,24 @@
         "properties": {
           "provider": {
             "type": "string",
-            "const": "uber_eats",
+            "enum": [
+              "uber_eats",
+              "doordash",
+              "pickup"
+            ],
             "title": "Provider"
           },
           "external_store_id": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "External Store Id"
           },
           "auto_accept": {
@@ -5775,8 +5838,7 @@
         },
         "type": "object",
         "required": [
-          "provider",
-          "external_store_id"
+          "provider"
         ],
         "title": "IntegrationIn"
       },
@@ -5815,6 +5877,17 @@
             "type": "boolean",
             "title": "Auto Accept"
           },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -5827,6 +5900,7 @@
           "provider",
           "external_store_id",
           "auto_accept",
+          "secret",
           "created_at"
         ],
         "title": "IntegrationOut"

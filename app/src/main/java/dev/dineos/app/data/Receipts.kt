@@ -215,9 +215,8 @@ class ReceiptsRepository @Inject constructor(
     }
 
     /** Recent receipts, newest first, or null when the server can't be reached. */
-    // ponytail: the API pages oldest first, so this reads the first 200 and flips them; past 200
-    // receipts the newest would be missing. Fix with a newest-first cursor on the API.
-    suspend fun recent(): List<ReceiptOut>? = live { api.listReceipts(limit = 200) }?.items?.asReversed()
+    // The API pages newest first (DineOS PR #36), so the first page is the latest 200.
+    suspend fun recent(): List<ReceiptOut>? = live { api.listReceipts(limit = 200) }?.items
 
     suspend fun detail(id: String): ReceiptDetail? = live { api.getReceipt(UUID.fromString(id)) }
 

@@ -44,6 +44,8 @@
         <item quantity="one">Offline · %1$d pending</item>
         <item quantity="other">Offline · %1$d pending</item>
     </plurals>
+    <!-- The chip's fallback when the line above doesn't fit (a large font): the count survives. -->
+    <string name="sync_offline_pending_short">Offline · %1$d</string>
 
     <string name="tab_today">Today</string>
     <string name="tab_scan">Scan</string>
@@ -95,7 +97,6 @@
 
     <!-- Review -->
     <string name="review_title">Check receipt</string>
-    <string name="review_loading">Loading the receipt…</string>
     <string name="review_unavailable">Couldn\'t load this receipt. It needs a connection.</string>
     <string name="review_retry">Try again</string>
     <string name="review_photo">Receipt photo from %1$s</string>
