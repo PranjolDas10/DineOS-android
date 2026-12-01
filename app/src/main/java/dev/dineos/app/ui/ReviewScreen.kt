@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -118,6 +117,7 @@ fun ReviewScreen(vm: ReviewViewModel, receiptId: String, onBack: () -> Unit, onS
     LaunchedEffect(receiptId) { vm.open(receiptId) }
     // A phone on its side is too short for a pinned save bar: it scrolls with the lines instead.
     val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
+    val photoSkeleton = if (short) 160.dp else 220.dp
     val saveBar = (screen as? ReviewScreen.Ready)?.takeIf { it.state.editable }?.let { ready -> @Composable { SaveBar(ready, vm::save) } }
     Scaffold(
         topBar = {
@@ -130,9 +130,11 @@ fun ReviewScreen(vm: ReviewViewModel, receiptId: String, onBack: () -> Unit, onS
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (val s = screen) {
-                ReviewScreen.Loading -> Centered {
-                    CircularProgressIndicator()
-                    Text(stringResource(R.string.review_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The review's own shape (photo, then lines) while it loads, so the photo and the
+                // first line land where the eye already is.
+                ReviewScreen.Loading -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.padding(16.dp).fillMaxWidth().height(photoSkeleton).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+                    SkeletonRows(4)
                 }
                 ReviewScreen.Unavailable -> Centered {
                     Status(lucide(R.drawable.lucide_cloud_off), stringResource(R.string.review_unavailable), LocalTokens.current.warn)

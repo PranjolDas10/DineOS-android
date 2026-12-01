@@ -21,11 +21,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,10 +77,7 @@ private val WasteWhen = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM
 @Composable
 private fun <T : Any> LoadBody(state: Load<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
     when (state) {
-        Load.Loading -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(R.string.loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Load.Loading -> SkeletonRows()
         Load.Failed -> Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.retry)) }
@@ -148,7 +146,12 @@ fun ScheduleScreen(vm: ReferenceViewModel, onBack: () -> Unit) {
 private fun DayHeader(day: LocalDate, today: Boolean) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(DayTitle.format(day), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        if (today) Text(stringResource(R.string.schedule_today), style = MaterialTheme.typography.labelLarge, color = LocalTokens.current.accentText)
+        // Neutral ink on the sunken fill: emerald is kept for money kept, and today is not money.
+        if (today) Text(
+            stringResource(R.string.schedule_today),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -225,7 +228,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dishBody(dish: DishCo
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Figure(R.string.dish_price, money(dish.priceCents.toLong()), Modifier.weight(1f))
                 Figure(R.string.dish_cost, dish.costCents?.let { money(it.toLong()) } ?: "—", Modifier.weight(1f))
-                Figure(R.string.dish_margin, dish.marginCents?.let { money(it.toLong()) } ?: "—", Modifier.weight(1f))
+                // The one figure on the screen that is money kept, so the one in emerald; a plate
+                // sold at a loss says so in red. Price and cost stay neutral ink.
+                val tokens = LocalTokens.current
+                val margin = dish.marginCents
+                Figure(
+                    R.string.dish_margin,
+                    margin?.let { money(it.toLong()) } ?: "—",
+                    Modifier.weight(1f),
+                    color = when {
+                        margin == null -> MaterialTheme.colorScheme.onSurface
+                        margin < 0 -> tokens.danger
+                        else -> tokens.accentText
+                    },
+                )
             }
             pct(dish.foodCostPct)?.let { Text(stringResource(R.string.dish_food_cost) + ": " + it, style = MaterialTheme.typography.bodyLarge) }
             if (dish.recipeName == null) Text(stringResource(R.string.dish_no_recipe), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -272,10 +288,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dishBody(dish: DishCo
 }
 
 @Composable
-private fun Figure(label: Int, value: String, modifier: Modifier = Modifier) {
+private fun Figure(label: Int, value: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(modifier) {
         Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleLarge)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = color)
     }
 }
 
@@ -324,6 +340,8 @@ private fun SupplierRow(supplier: SupplierItem, onEdit: (() -> Unit)?) {
             val label = stringResource(R.string.edit_supplier, supplier.name)
             IconButton(onClick = onEdit, Modifier.size(56.dp).semantics { contentDescription = label }) { Icon(painterResource(R.drawable.lucide_pencil), contentDescription = null) }
         }
+        // No number: keep the call button's slot, so every row's pencil sits in one column.
+        if (phone == null && onEdit != null) Spacer(Modifier.size(56.dp))
         if (phone != null) {
             val call = stringResource(R.string.suppliers_call, supplier.name)
             IconButton(

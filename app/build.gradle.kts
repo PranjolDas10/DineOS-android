@@ -44,6 +44,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
+    // Robolectric reads the app's real strings, fonts and drawables in the Compose UI tests.
+    testOptions { unitTests.isIncludeAndroidResources = true }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -129,4 +131,10 @@ dependencies {
     testImplementation(libs.mockwebserver)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
+    // Compose UI tests on the JVM: Robolectric stands in for the device, so they run with the
+    // unit tests and in CI without an emulator.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

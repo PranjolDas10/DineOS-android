@@ -5,6 +5,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,16 +197,22 @@ fun AppShell(
     val editRecord = { kind: RecordKind -> { id: String -> nav.navigate(EditRecordRoute(kind.name, id)) } }
 
     CompositionLocalProvider(LocalConflicts provides Conflicts(conflicts.size, openConflicts), LocalRefused provides Refused(moreUi.refused.size, openRefused)) {
+    // A phone on its side, a foldable or a tablet gets a navigation rail down the start edge: a
+    // bottom bar there spends a fifth of a short screen on five words (Material: bar on compact
+    // width, rail from medium width, 600dp).
+    BoxWithConstraints {
+    val rail = maxWidth >= 600.dp
+    val tabs = Tab.entries.filter { it.kind in visible }
+    val isSelected = { tab: Tab -> entry?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true }
     Scaffold(
         bottomBar = {
-            Column {
+            if (!rail) Column {
                 // The bar is told apart from the page by an edge, like every panel in the app.
                 HorizontalDivider()
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                    for (tab in Tab.entries.filter { it.kind in visible }) {
-                        val selected = entry?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
+                    for (tab in tabs) {
                         NavigationBarItem(
-                            selected = selected,
+                            selected = isSelected(tab),
                             onClick = { openTab(tab) },
                             icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                             label = { Text(stringResource(tab.label), maxLines = 1, fontSize = labelSize) },
@@ -216,10 +231,40 @@ fun AppShell(
         // The tabs draw their own top app bars, which handle the status bar themselves.
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
+      Row(Modifier.padding(padding).consumeWindowInsets(padding)) {
+        if (rail) {
+            // The rail takes the start-edge insets (a landscape camera cutout, a side nav bar), so
+            // the screens beside it must not pad for them again.
+            val railInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+            NavigationRail(containerColor = MaterialTheme.colorScheme.surface, windowInsets = railInsets) {
+                // Centered in the height, where a thumb resting on the side of the phone reaches.
+                Spacer(Modifier.weight(1f))
+                for (tab in tabs) {
+                    NavigationRailItem(
+                        selected = isSelected(tab),
+                        onClick = { openTab(tab) },
+                        icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                        label = { Text(stringResource(tab.label), maxLines = 1, fontSize = labelSize) },
+                        modifier = Modifier.heightIn(min = 56.dp),
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            indicatorColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
+            VerticalDivider()
+        }
         NavHost(
             nav,
             startDestination = TodayGraph,
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            modifier = Modifier.weight(1f).then(
+                if (rail) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier,
+            ),
             enterTransition = { enter },
             exitTransition = { exit },
             popEnterTransition = { enter },
@@ -293,6 +338,8 @@ fun AppShell(
                 EditRecordScreen(edits, RecordKind.valueOf(route.kind), route.id, onBack = { nav.popBackStack() }, onResolve = { nav.popBackStack(); openConflicts() })
             }
         }
+      }
+    }
     }
     }
 }

@@ -79,6 +79,12 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -159,12 +165,47 @@ fun LoginScreen(vm: LoginViewModel) {
     }
 }
 
-/** An icon with its words: a state is never told by color alone. */
+/** An icon with its words: a state is never told by color alone. The icon is sized in sp, so at
+ * a large font it grows with its words instead of shrinking to a speck beside them. */
 @Composable
-internal fun Status(icon: ImageVector, text: String, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+internal fun Status(
+    icon: ImageVector,
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+) {
+    val iconSize = with(LocalDensity.current) { 18.sp.toDp() }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-        Text(text, color = color, style = MaterialTheme.typography.labelLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(iconSize))
+        Text(text, color = color, style = MaterialTheme.typography.labelLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = onTextLayout)
+    }
+}
+
+/** What a list looks like before its rows arrive: grey bars where the name and the detail will
+ * be, so the page keeps its shape and nothing jumps when the data lands. Static on purpose: a
+ * shimmer is motion that says nothing the bars don't. TalkBack hears "Loading". */
+@Composable
+internal fun SkeletonRows(rows: Int = 4, modifier: Modifier = Modifier) {
+    val loading = stringResource(R.string.loading)
+    val bar = MaterialTheme.colorScheme.surfaceVariant
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = loading }) {
+        repeat(rows) { i ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Uneven widths, so it reads as text and not as a row of buttons.
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth(if (i % 2 == 0) 0.55f else 0.4f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+                    Box(Modifier.fillMaxWidth(if (i % 2 == 0) 0.75f else 0.6f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+                }
+                Box(Modifier.width(56.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+            }
+            HorizontalDivider()
+        }
     }
 }
 
@@ -204,7 +245,14 @@ internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
 
 @Composable
 internal fun SyncChip(sync: SyncState) {
-    val (icon, text, color) = syncStatus(sync)
+    val (icon, long, color) = syncStatus(sync)
+    // The count is the point of the chip, so when the long form doesn't fit (a large font) the
+    // chip says the short form rather than ellipsizing the number away. Measured, not guessed
+    // from the font scale: "Offline" alone fits where "Offline · 12 pending" does not.
+    val short = (sync as? SyncState.Offline)?.count?.takeIf { it > 0 && LocalConflicts.current.count == 0 && LocalRefused.current.count == 0 }
+        ?.let { stringResource(R.string.sync_offline_pending_short, it) }
+    var fits by remember(long) { mutableStateOf(true) }
+    val text = if (fits || short == null) long else short
     val conflicts = LocalConflicts.current
     val refused = LocalRefused.current
     // Conflicts first, as in [syncStatus]: the chip is a button to whichever screen settles what it says.
@@ -232,6 +280,7 @@ internal fun SyncChip(sync: SyncState) {
             .background(if (action != null) LocalTokens.current.warnBg else MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         maxLines = 1,
+        onTextLayout = { if (it.hasVisualOverflow && text == long) fits = false },
     )
 }
 
@@ -275,6 +324,8 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
                     onYes = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     onNo = { Notifications.markAsked(context); askAlerts = false },
                 )
+                // First load with nothing saved yet: the checklist's shape, not a blank page.
+                if (ui.runs.isEmpty() && ui.refreshing) item(key = "skeleton") { SkeletonRows(5) }
                 if (ui.runs.isEmpty() && !ui.refreshing) {
                     item {
                         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
