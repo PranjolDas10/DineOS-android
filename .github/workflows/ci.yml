@@ -57,6 +57,8 @@ jobs:
         run: |
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
           DINEOS_KEYSTORE_PATH="$RUNNER_TEMP/upload.jks" ./gradlew bundleRelease --console=plain
+          # Missing password/alias secrets would silently give an unsigned bundle: fail instead.
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
       - if: steps.secrets.outputs.have == 'true'
         uses: actions/upload-artifact@v4
         with:
