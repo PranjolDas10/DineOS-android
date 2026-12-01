@@ -14,10 +14,34 @@ if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
 }
 
-// Where the API lives. The default is the emulator's name for the computer it runs on, so a
-// debug build talks to `docker compose up` with no setup. A real phone or a release build
-// passes -Pdineos.apiUrl=https://...
-val apiUrl = providers.gradleProperty("dineos.apiUrl").orElse("http://10.0.2.2:8000/")
+// A setting comes from a Gradle property (-Pdineos.x=..., or ~/.gradle/gradle.properties) or,
+// failing that, an environment variable (CI secrets). Nothing secret is ever in the repo.
+fun setting(property: String, env: String): Provider<String> =
+    providers.gradleProperty(property).orElse(providers.environmentVariable(env))
+        .map { it.trim() }.filter { it.isNotEmpty() }
+
+// Where the API lives. Debug defaults to the emulator's name for the computer it runs on, so a
+// debug build talks to `docker compose up` with no setup (a real phone passes -Pdineos.apiUrl).
+// Release has no usable default: a signed release must be given the production https URL; an
+// unsigned local/CI release gets a placeholder host that cannot resolve.
+val apiUrlSetting = setting("dineos.apiUrl", "DINEOS_API_URL")
+val debugApiUrl = apiUrlSetting.orElse("http://10.0.2.2:8000/")
+val releaseApiUrl = apiUrlSetting.orElse("https://api.example.invalid/")
+
+// Release signing: all four settings or none. None = an unsigned release APK (CI check, local R8 run).
+val keystorePath = setting("dineos.keystore.path", "DINEOS_KEYSTORE_PATH")
+val keystorePassword = setting("dineos.keystore.password", "DINEOS_KEYSTORE_PASSWORD")
+val releaseKeyAlias = setting("dineos.key.alias", "DINEOS_KEY_ALIAS")
+val releaseKeyPassword = setting("dineos.key.password", "DINEOS_KEY_PASSWORD")
+val signRelease = keystorePath.isPresent && keystorePassword.isPresent &&
+    releaseKeyAlias.isPresent && releaseKeyPassword.isPresent
+
+// Play needs versionCode to rise on every upload. CI passes the run number; locally it is the
+// commit count (needs full git history, so CI checks out with fetch-depth: 0).
+val gitCommitCount = providers.exec {
+    commandLine("git", "rev-list", "--count", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim() }.filter { it.toIntOrNull() != null }
 val generatedApi = layout.buildDirectory.dir("generated/openapi")
 
 android {
@@ -28,12 +52,26 @@ android {
         applicationId = "dev.dineos.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
-        buildConfigField("String", "API_URL", "\"${apiUrl.get()}\"")
+        versionCode = setting("dineos.versionCode", "DINEOS_VERSION_CODE").orElse(gitCommitCount).orNull?.toInt() ?: 1
+        versionName = setting("dineos.versionName", "DINEOS_VERSION_NAME").getOrElse("0.1.0")
+    }
+    signingConfigs {
+        if (signRelease) {
+            create("release") {
+                storeFile = file(keystorePath.get())
+                storePassword = keystorePassword.get()
+                keyAlias = releaseKeyAlias.get()
+                keyPassword = releaseKeyPassword.get()
+            }
+        }
     }
     buildTypes {
+        debug {
+            buildConfigField("String", "API_URL", "\"${debugApiUrl.get()}\"")
+        }
         release {
+            buildConfigField("String", "API_URL", "\"${releaseApiUrl.get()}\"")
+            if (signRelease) signingConfig = signingConfigs.getByName("release")
             // R8 shrinks and obfuscates, and drops unused resources. No rules of our own: every
             // library that needs them (Retrofit, kotlinx-serialization, Room, Hilt, WorkManager,
             // OkHttp) ships its own consumer rules inside its artifact, and the generated API
@@ -79,6 +117,17 @@ openApiGenerate {
     globalProperties = mapOf("apis" to "Auth,Checklists,Orders,Receipts,Inventory,Scheduling,Devices,Alerts,Menu", "models" to "", "supportingFiles" to "CollectionFormats.kt")
     generateApiTests = false
     generateModelTests = false
+}
+// A signed release must not ship pointing at the placeholder, the emulator host, or plain http.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (signRelease) {
+            val url = releaseApiUrl.get()
+            check(apiUrlSetting.isPresent && url.startsWith("https://")) {
+                "A signed release needs -Pdineos.apiUrl (or DINEOS_API_URL) set to an https:// URL; got '$url'."
+            }
+        }
+    }
 }
 // Generate before anything compiles or processes annotations.
 tasks.named("preBuild") { dependsOn("openApiGenerate") }
