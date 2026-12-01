@@ -37,7 +37,8 @@ import org.robolectric.annotation.GraphicsMode
  * sync chip's fallback depends on whether its words fit). */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [36])
+// SDK 34: the newest Robolectric image that runs on CI's JDK 17 (35 and up need JDK 21).
+@Config(application = Application::class, sdk = [34])
 class ScreensUiTest {
     @get:Rule val rule = createComposeRule()
 
