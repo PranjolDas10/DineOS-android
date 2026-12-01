@@ -350,7 +350,7 @@ private fun SupplierRow(supplier: SupplierItem, onEdit: (() -> Unit)?) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).clickable(onClickLabel = send) {
-                        try { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(email)))) } catch (_: ActivityNotFoundException) { }
+                        try { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null))) } catch (_: ActivityNotFoundException) { }
                     },
                 )
             }
