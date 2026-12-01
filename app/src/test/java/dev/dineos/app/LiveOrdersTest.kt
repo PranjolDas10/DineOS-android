@@ -5,6 +5,8 @@ import dev.dineos.api.OrdersApi
 import dev.dineos.api.model.OrderList
 import dev.dineos.api.model.OrderOut
 import dev.dineos.app.data.LiveState
+import dev.dineos.app.data.Account
+import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.OrderDao
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.data.OrderStream
@@ -311,6 +313,8 @@ private class Ticking(var now: Instant) : Clock() {
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveOrdersViewModelTest {
     private val repository = mockk<OrdersRepository>()
+    private val account = MutableStateFlow<Account?>(null)
+    private val accounts = mockk<AccountRepository>().also { every { it.account } returns account }
     private val clock = Ticking(Instant.parse("2026-11-29T18:00:00Z"))
     private val connected = mutableListOf<LocalDate>()
     private val state = MutableStateFlow(LiveState.Live)
@@ -339,7 +343,7 @@ class LiveOrdersViewModelTest {
 
     @Test
     fun `streams only while the screen is on show, and says where the connection stands`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.ui.test {
             assertNull(awaitItem().live) // nothing is open before the screen shows
             vm.resume()
@@ -359,7 +363,7 @@ class LiveOrdersViewModelTest {
 
     @Test
     fun `an earlier day has no live feed, and today's comes back with it`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.ui.test {
             awaitItem()
             vm.resume()
@@ -376,7 +380,7 @@ class LiveOrdersViewModelTest {
 
     @Test
     fun `selecting today again keeps the connection instead of reopening it`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.resume()
         vm.selectDay(Today)
         vm.resume()
@@ -386,7 +390,7 @@ class LiveOrdersViewModelTest {
 
     @Test
     fun `a refused stream is not asked for again until the restaurant changes`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.resume()
         state.value = LiveState.Off
         vm.pause()
@@ -400,7 +404,7 @@ class LiveOrdersViewModelTest {
 
     @Test
     fun `a switch restarts the feed for the new restaurant while the screen is on show`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.resume()
         vm.reset()
         assertEquals(listOf(Today, Today), connected)
@@ -410,7 +414,7 @@ class LiveOrdersViewModelTest {
 
     @Test
     fun `a screen left past midnight comes back on the new day, live`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.resume()
         vm.pause()
         clock.now = Instant.parse("2026-11-30T18:00:00Z")
@@ -428,7 +432,7 @@ class LiveOrdersViewModelTest {
     @Test
     fun `sign-out waits for the stream to stop`() = runTest {
         val gate = SignOutGate()
-        val vm = OrdersViewModel(repository, clock, gate)
+        val vm = OrdersViewModel(repository, accounts, clock, gate)
         vm.resume()
         assertTrue(open)
 

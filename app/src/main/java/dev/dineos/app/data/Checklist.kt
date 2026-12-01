@@ -148,9 +148,9 @@ abstract class ChecklistDao {
     entities = [
         ItemRow::class, PendingCheck::class, OrderRow::class, PendingUpload::class,
         PendingPhoto::class, StockRow::class, PendingCount::class, PendingWaste::class, ShiftRow::class,
-        RecordRow::class, PendingEdit::class, RefusedOp::class,
+        RecordRow::class, PendingEdit::class, RefusedOp::class, OrderItemRow::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

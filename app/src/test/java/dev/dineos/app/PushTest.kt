@@ -33,6 +33,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
+import androidx.work.WorkManager
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 import java.io.File
 import java.io.IOException
@@ -56,21 +60,22 @@ class PushTargetTest {
 
 class PushRegistrarTest {
     private val devices = mockk<DevicesApi>()
+    private val work = mockk<WorkManager>(relaxed = true)
     private fun tokens(value: String?) = object : PushTokens { override suspend fun current() = value }
 
     @Test
     fun `register sends the token it is given, or the current one`() = runTest {
         coEvery { devices.registerDevice(any()) } returns Response.success(Unit)
 
-        assertTrue(PushRegistrar(devices, tokens("current")).register("fresh"))
+        assertTrue(PushRegistrar(devices, tokens("current"), work).register("fresh"))
         coVerify { devices.registerDevice(DeviceIn(token = "fresh")) }
-        assertTrue(PushRegistrar(devices, tokens("current")).register())
+        assertTrue(PushRegistrar(devices, tokens("current"), work).register())
         coVerify { devices.registerDevice(DeviceIn(token = "current")) }
     }
 
     @Test
     fun `with push off nothing is sent either way`() = runTest {
-        val registrar = PushRegistrar(devices, tokens(null))
+        val registrar = PushRegistrar(devices, tokens(null), work)
         assertFalse(registrar.register())
         assertFalse(registrar.unregister())
         verify(exactly = 0) { devices wasNot io.mockk.Called }
@@ -79,7 +84,7 @@ class PushRegistrarTest {
     @Test
     fun `unregister deletes this phone's token`() = runTest {
         coEvery { devices.unregisterDevice(any()) } returns Response.success(Unit)
-        assertTrue(PushRegistrar(devices, tokens("abc:def")).unregister())
+        assertTrue(PushRegistrar(devices, tokens("abc:def"), work).unregister())
         coVerify { devices.unregisterDevice("abc:def") }
     }
 
@@ -87,9 +92,24 @@ class PushRegistrarTest {
     fun `no network is a miss, not a crash`() = runTest {
         coEvery { devices.registerDevice(any()) } throws IOException()
         coEvery { devices.unregisterDevice(any()) } throws IOException()
-        val registrar = PushRegistrar(devices, tokens("t"))
+        val registrar = PushRegistrar(devices, tokens("t"), work)
         assertFalse(registrar.register())
         assertFalse(registrar.unregister())
+    }
+
+    @Test
+    fun `a miss a retry can fix is handed to WorkManager, a refusal is not`() = runTest {
+        val registrar = PushRegistrar(devices, tokens("t"), work)
+        coEvery { devices.registerDevice(any()) } throws IOException()
+        assertFalse(registrar.register())
+        verify(exactly = 1) { work.enqueueUniqueWork(any<String>(), ExistingWorkPolicy.KEEP, any<OneTimeWorkRequest>()) }
+
+        coEvery { devices.registerDevice(any()) } returns Response.error(503, "".toResponseBody(null))
+        assertNull(registrar.attempt())
+
+        coEvery { devices.registerDevice(any()) } returns Response.error(401, "".toResponseBody(null))
+        assertFalse(registrar.register())
+        verify(exactly = 1) { work.enqueueUniqueWork(any<String>(), any(), any<OneTimeWorkRequest>()) }
     }
 }
 

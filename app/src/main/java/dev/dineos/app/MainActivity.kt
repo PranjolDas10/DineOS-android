@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
@@ -109,6 +110,12 @@ class MainActivity : ComponentActivity() {
                         // above doesn't run: whatever the screens hold in memory is dropped here.
                         // No account yet (or wiped by a switch): ask until the server answers.
                         LaunchedEffect(moreUi.account == null) { if (moreUi.account == null) more.fetchAccountUntilKnown() }
+                        // Back in the foreground: re-read the role, so a demotion made on the
+                        // dashboard meanwhile closes a manager screen that is still open.
+                        LifecycleStartEffect(Unit) {
+                            more.refreshAccount()
+                            onStopOrDispose { }
+                        }
                         var tenant by remember { mutableStateOf<String?>(null) }
                         LaunchedEffect(moreUi.account?.tenantId) {
                             // The wipe empties the cached account before the new one arrives, so a

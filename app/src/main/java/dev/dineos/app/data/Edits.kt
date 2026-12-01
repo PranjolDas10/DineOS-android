@@ -279,6 +279,7 @@ class EditRepository @Inject constructor(
     private val scheduler: SyncScheduler,
     private val refused: RefusedOps,
     private val accounts: AccountRepository,
+    private val prefs: AppPrefs,
 ) {
     private val lock = Mutex()
     private val _offline = MutableStateFlow(false)
@@ -367,6 +368,7 @@ class EditRepository @Inject constructor(
             val manages = accounts.role()?.manages != false
             for (kind in RecordKind.entries) if (manages || !kind.managersOnly) pull(kind)
             _offline.value = false
+            if (done) prefs.setLastSync(System.currentTimeMillis())
             done
         } catch (_: IOException) {
             _offline.value = true

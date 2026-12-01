@@ -256,7 +256,7 @@ class MoreViewModel @Inject constructor(
         local.value = Local(switching = true)
         viewModelScope.launch {
             local.value = when (val result = switcher.switchTo(tenantId)) {
-                SwitchResult.Done -> Local()
+                SwitchResult.Done, SwitchResult.SignedOut -> Local() // signed out: the sign-in screen says it
                 is SwitchResult.Unsent -> Local(unsent = result.count)
                 SwitchResult.Offline -> Local(note = SwitchNote.Offline)
                 SwitchResult.Refused -> Local(note = SwitchNote.Refused)

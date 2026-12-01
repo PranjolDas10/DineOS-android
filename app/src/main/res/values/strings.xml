@@ -317,7 +317,7 @@
     <string name="sync_now">Sync now</string>
     <string name="sync_syncing">Syncing…</string>
     <string name="sync_last">Last sync</string>
-    <string name="sync_never">No full sync recorded yet</string>
+    <string name="sync_never">No sync recorded yet</string>
     <string name="sync_queues">Waiting to send</string>
     <string name="sync_queue_checks">Check-offs</string>
     <string name="sync_queue_check_photos">Checklist photos</string>

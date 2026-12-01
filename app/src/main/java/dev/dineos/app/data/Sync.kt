@@ -86,7 +86,6 @@ class SyncWorker @AssistedInject constructor(
     private val checklist: ChecklistRepository,
     private val stock: StockRepository,
     private val edits: EditRepository,
-    private val prefs: AppPrefs,
 ) : CoroutineWorker(context, params) {
     // All run every time: a stuck checklist must not hold back a count, or the other way round.
     // Edits go before the stock pull, so a new par level comes back with the levels.
@@ -94,8 +93,6 @@ class SyncWorker @AssistedInject constructor(
         val checks = checklist.sync()
         val changed = edits.sync()
         val counts = stock.sync()
-        if (!(checks && changed && counts)) return Result.retry()
-        prefs.setLastSync(System.currentTimeMillis())
-        return Result.success()
+        return if (checks && changed && counts) Result.success() else Result.retry()
     }
 }

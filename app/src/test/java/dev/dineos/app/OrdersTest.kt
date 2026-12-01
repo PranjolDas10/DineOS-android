@@ -7,7 +7,10 @@ import dev.dineos.api.model.OrderItemOut
 import dev.dineos.api.model.OrderList
 import dev.dineos.api.model.OrderOut
 import dev.dineos.app.data.SignOutGate
+import dev.dineos.app.data.Account
+import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.OrderDao
+import dev.dineos.app.data.OrderItemRow
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.data.OrdersRepository
 import dev.dineos.app.ui.ChannelChips
@@ -105,6 +108,19 @@ class OrdersRepositoryTest {
     }
 
     @Test
+    fun `an opened order's lines are kept for next time`() = runTest {
+        val id = UUID.randomUUID()
+        val item = OrderItemOut(name = "Naan", menuItemId = null, quantity = "2.000", unitPriceCents = 300, lineTotalCents = 600)
+        coEvery { api.getOrder(id) } returns Response.success(
+            OrderDetail(id = id, source = "uber_eats", externalId = "4821", channel = "ubereats", status = "completed", placedAt = "2026-11-29T23:30:00Z", subtotalCents = 600, taxCents = 0, tipCents = 0, totalCents = 600, items = listOf(item)),
+        )
+
+        repository.detail(id.toString())
+
+        coVerify { dao.saveItems(id.toString(), listOf(OrderItemRow(id.toString(), 0, "Naan", null, "2.000", 300, 600))) }
+    }
+
+    @Test
     fun `offline keeps the cached day`() = runTest {
         coEvery { api.listOrders(any(), any()) } throws IOException("no route")
         assertFalse(repository.load(Today, Toronto))
@@ -122,6 +138,8 @@ class OrdersRepositoryTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrdersViewModelTest {
     private val repository = mockk<OrdersRepository>()
+    private val account = MutableStateFlow<Account?>(null)
+    private val accounts = mockk<AccountRepository>().also { every { it.account } returns account }
     private val cache = MutableStateFlow<List<OrderRow>>(emptyList())
     private val clock = Clock.fixed(Instant.parse("2026-11-29T18:00:00Z"), Toronto)
 
@@ -131,6 +149,41 @@ class OrdersViewModelTest {
         // The fake cache holds one day, like the real one; asking for another day finds nothing.
         every { repository.day(any()) } answers { val d = firstArg<LocalDate>(); cache.map { rows -> rows.filter { it.day == d.toString() } } }
         coEvery { repository.load(any(), any()) } returns true
+        coEvery { repository.cachedLines(any()) } returns null
+    }
+
+    @Test
+    fun `today is the restaurant's, not the phone's`() = runTest {
+        // 18:00 UTC is still the 29th on a Toronto phone, already the 30th in Auckland.
+        val auckland = ZoneId.of("Pacific/Auckland")
+        account.value = Account("t", "Spice Route Kitchen", "owner", auckland.id)
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
+        vm.ui.test {
+            assertEquals(Today.plusDays(1), expectMostRecentItem().day)
+            vm.refresh()
+            coVerify { repository.load(Today.plusDays(1), auckland) }
+        }
+    }
+
+    @Test
+    fun `a wiped account (sign-out, switch) doesn't reload the day into the wiped cache`() = runTest {
+        account.value = Account("t", "Spice Route Kitchen", "owner", "Pacific/Auckland")
+        OrdersViewModel(repository, accounts, clock, SignOutGate())
+        coVerify(exactly = 1) { repository.load(any(), any()) }
+        account.value = null
+        coVerify(exactly = 1) { repository.load(any(), any()) }
+    }
+
+    @Test
+    fun `lines kept from an earlier look show when the server can't be reached`() = runTest {
+        val items = listOf(OrderItemOut(name = "Dal makhani", menuItemId = null, quantity = "1.000", unitPriceCents = 1400, lineTotalCents = 1400))
+        coEvery { repository.cachedLines("1") } returns items
+        coEvery { repository.detail("1") } returns null
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
+        val order = row("1", "ubereats", 1400)
+
+        vm.openOrder(order)
+        assertEquals(OpenOrder(order, items), vm.open.value)
     }
 
     @After
@@ -139,7 +192,7 @@ class OrdersViewModelTest {
     @Test
     fun `the feed follows the cache, and a failed load says offline`() = runTest {
         coEvery { repository.load(Today, Toronto) } returns false
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.ui.filter { !it.refreshing }.test {
             vm.refresh()
             val offline = awaitItem()
@@ -157,7 +210,7 @@ class OrdersViewModelTest {
 
     @Test
     fun `moving to another day loads that day, and never past today`() = runTest {
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.ui.test {
             vm.selectDay(Today.minusDays(1))
             assertEquals(Today.minusDays(1), expectMostRecentItem().day)
@@ -173,7 +226,7 @@ class OrdersViewModelTest {
         val slow = CompletableDeferred<Boolean>()
         coEvery { repository.load(Today.minusDays(1), Toronto) } coAnswers { slow.await() }
         coEvery { repository.load(Today.minusDays(2), Toronto) } returns true
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         vm.ui.test {
             vm.selectDay(Today.minusDays(1))
             vm.selectDay(Today.minusDays(2))
@@ -191,7 +244,7 @@ class OrdersViewModelTest {
         val detail = mockk<OrderDetail> { every { this@mockk.items } returns items }
         val reply = CompletableDeferred<OrderDetail?>()
         coEvery { repository.detail("1") } coAnswers { reply.await() }
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         val order = row("1", "ubereats", 3850)
 
         vm.open.test {
@@ -210,7 +263,7 @@ class OrdersViewModelTest {
         val slow = CompletableDeferred<OrderDetail?>()
         coEvery { repository.detail("1") } coAnswers { slow.await() }
         coEvery { repository.detail("2") } returns null
-        val vm = OrdersViewModel(repository, clock, SignOutGate())
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
         val first = row("1", "ubereats", 3850)
         val second = row("2", "doordash", 2210)
 

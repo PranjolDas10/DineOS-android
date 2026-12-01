@@ -31,6 +31,7 @@ class ChecklistRepository @Inject constructor(
     private val refused: RefusedOps,
     private val http: OkHttpClient, // no auth: the presigned URL is the credential
     @param:Named("photos") private val photos: File,
+    private val prefs: AppPrefs,
 ) {
     private val lock = Mutex()
     private val _offline = MutableStateFlow(false)
@@ -93,6 +94,7 @@ class ChecklistRepository @Inject constructor(
                 },
             )
             _offline.value = false
+            if (!waiting) prefs.setLastSync(System.currentTimeMillis())
             !waiting
         } catch (_: IOException) {
             _offline.value = true

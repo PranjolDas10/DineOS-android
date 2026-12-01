@@ -40,14 +40,13 @@ class SyncMonitor @Inject constructor(
     val lastSync: Flow<Instant?> = prefs.lastSync.map { it?.let(Instant::ofEpochMilli) }
 
     /** Sends every queue and pulls fresh data. All three run even if one fails, so a stuck
-     * checklist can't hold back a count. True when nothing is left waiting. */
+     * checklist can't hold back a count. True when nothing is left waiting. Each queue records
+     * the last sync itself, so a pull-to-refresh anywhere counts too. */
     suspend fun syncNow(): Boolean {
         val checks = checklist.sync()
         val changed = edits.sync()
         val counts = stock.sync()
         val photos = receipts.upload()
-        val ok = checks && changed && counts && photos
-        if (ok) prefs.setLastSync(System.currentTimeMillis())
-        return ok
+        return checks && changed && counts && photos
     }
 }

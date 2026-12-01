@@ -11,6 +11,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.dineos.api.OrdersApi
 import dev.dineos.api.model.OrderDetail
+import dev.dineos.api.model.OrderItemOut
 import dev.dineos.api.model.OrderOut
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +48,21 @@ data class OrderRow(
     val cancelled get() = status == "cancelled"
 }
 
+/** One line of a cached order, kept once the order has been opened, so it opens again with no
+ * signal. Lives as long as its order is in the cache. */
+@Entity(tableName = "order_items", primaryKeys = ["orderId", "position"])
+data class OrderItemRow(
+    val orderId: String,
+    val position: Int,
+    val name: String,
+    val menuItemId: String?,
+    val quantity: String,
+    val unitPriceCents: Int,
+    val lineTotalCents: Int,
+) {
+    fun toOut() = OrderItemOut(name, menuItemId?.let(UUID::fromString), quantity, unitPriceCents, lineTotalCents)
+}
+
 @Dao
 abstract class OrderDao {
     @Query("SELECT * FROM orders WHERE day = :day ORDER BY placedAt DESC, id")
@@ -62,11 +78,36 @@ abstract class OrderDao {
     @Query("DELETE FROM orders")
     protected abstract suspend fun clear()
 
+    @Query("DELETE FROM order_items WHERE orderId NOT IN (SELECT id FROM orders)")
+    protected abstract suspend fun pruneItems()
+
     /** One transaction: the feed never shows the old day half-replaced by the new one. */
     @Transaction
     open suspend fun replace(rows: List<OrderRow>) {
         clear()
         insert(rows)
+        pruneItems()
+    }
+
+    @Query("SELECT * FROM order_items WHERE orderId = :orderId ORDER BY position")
+    abstract suspend fun items(orderId: String): List<OrderItemRow>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM orders WHERE id = :orderId)")
+    protected abstract suspend fun cached(orderId: String): Boolean
+
+    @Query("DELETE FROM order_items WHERE orderId = :orderId")
+    protected abstract suspend fun deleteItems(orderId: String)
+
+    @Insert
+    protected abstract suspend fun insertItems(rows: List<OrderItemRow>)
+
+    /** Only for an order still in the cache: a reply that lands after the day moved on, or
+     * after sign-out wiped everything, has nothing to belong to. */
+    @Transaction
+    open suspend fun saveItems(orderId: String, rows: List<OrderItemRow>) {
+        if (!cached(orderId)) return
+        deleteItems(orderId)
+        insertItems(rows)
     }
 }
 
@@ -78,6 +119,17 @@ val AddOrders = object : Migration(1, 2) {
             "CREATE TABLE IF NOT EXISTS `orders` (`id` TEXT NOT NULL, `day` TEXT NOT NULL, `channel` TEXT NOT NULL, " +
                 "`externalId` TEXT NOT NULL, `status` TEXT NOT NULL, `placedAt` INTEGER NOT NULL, `subtotalCents` INTEGER NOT NULL, " +
                 "`taxCents` INTEGER NOT NULL, `tipCents` INTEGER NOT NULL, `totalCents` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+    }
+}
+
+/** Version 8 caches the lines of orders that were opened. */
+val AddOrderItems = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `order_items` (`orderId` TEXT NOT NULL, `position` INTEGER NOT NULL, `name` TEXT NOT NULL, " +
+                "`menuItemId` TEXT, `quantity` TEXT NOT NULL, `unitPriceCents` INTEGER NOT NULL, `lineTotalCents` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`orderId`, `position`))",
         )
     }
 }
@@ -181,13 +233,18 @@ class OrdersRepository @Inject constructor(private val api: OrdersApi, private v
         false // a reply this build can't read (an older API): keep the cache, don't crash
     }
 
-    /** One order with its lines, or null when it can't be fetched. Lines aren't cached: the
-     * feed is what the owner checks with no signal, the lines are what they tap into after. */
+    /** One order with its lines, or null when it can't be fetched. The lines are kept, so the
+     * order opens with no signal next time. */
     suspend fun detail(id: String): OrderDetail? = try {
-        api.getOrder(UUID.fromString(id)).body()
+        api.getOrder(UUID.fromString(id)).body()?.also { order ->
+            dao.saveItems(id, order.items.mapIndexed { i, it -> OrderItemRow(id, i, it.name, it.menuItemId?.toString(), it.quantity, it.unitPriceCents, it.lineTotalCents) })
+        }
     } catch (_: IOException) {
         null
     } catch (_: SerializationException) {
         null
     }
+
+    /** The lines kept from the last time this order was opened; null when it never was. */
+    suspend fun cachedLines(id: String): List<OrderItemOut>? = dao.items(id).takeIf { it.isNotEmpty() }?.map { it.toOut() }
 }
