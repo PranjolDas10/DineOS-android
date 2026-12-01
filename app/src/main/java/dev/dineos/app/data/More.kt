@@ -4,6 +4,7 @@ import dev.dineos.api.InventoryApi
 import dev.dineos.api.MenuApi
 import dev.dineos.api.model.DishCost
 import dev.dineos.api.model.MenuItemOut
+import dev.dineos.api.model.SupplierOrderOut
 import dev.dineos.api.model.WasteOut
 import kotlinx.serialization.SerializationException
 import java.io.IOException
@@ -31,6 +32,9 @@ class MoreRepository @Inject constructor(private val menu: MenuApi, private val 
 
     /** Most recent first, the server's order; one page of 100 is the log's first screen. */
     suspend fun waste(): List<WasteOut>? = safely { inventory.listWaste(null, 100).body()?.items }
+
+    /** What to order to bring low and out items back to par, per supplier (managers only). */
+    suspend fun suggestedOrders(): List<SupplierOrderOut>? = safely { inventory.suggestedOrders().body() }
 
     private suspend fun <T> safely(block: suspend () -> T?): T? = try {
         block()

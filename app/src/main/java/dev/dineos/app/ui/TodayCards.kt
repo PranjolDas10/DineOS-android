@@ -36,13 +36,13 @@ private val Time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
 /** "Tomatoes low", "2 kg left · reorder": the worst item by name, then how much is left, or how
  * many more are behind it. One tap opens the Count list already filtered to what to reorder. */
-internal fun LazyListScope.lowStockCard(items: List<StockItem>, onOpen: () -> Unit) {
+internal fun LazyListScope.lowStockCard(items: List<StockItem>, onOpen: () -> Unit, onReorder: (() -> Unit)? = null) {
     if (items.isEmpty()) return
-    item(key = "low-stock") { LowStockRow(items, onOpen) }
+    item(key = "low-stock") { LowStockRow(items, onOpen, onReorder) }
 }
 
 @Composable
-private fun LowStockRow(items: List<StockItem>, onOpen: () -> Unit) {
+private fun LowStockRow(items: List<StockItem>, onOpen: () -> Unit, onReorder: (() -> Unit)?) {
     val tokens = LocalTokens.current
     val first = items.first()
     val out = first.status == StockStatus.Out
@@ -68,7 +68,8 @@ private fun LowStockRow(items: List<StockItem>, onOpen: () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         }
-        Icon(painterResource(R.drawable.lucide_chevron_right), contentDescription = null, tint = tokens.fgMuted)
+        // Owners and managers can act on it right here; staff just see it.
+        if (onReorder != null) SecondaryButton(stringResource(R.string.today_reorder_action), onReorder) else Icon(painterResource(R.drawable.lucide_chevron_right), contentDescription = null, tint = tokens.fgMuted)
     }
     HorizontalDivider()
 }

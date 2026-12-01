@@ -75,7 +75,7 @@ private val WasteWhen = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM
 
 /** The three states every read-only screen has, so none of them shows a blank page. */
 @Composable
-private fun <T : Any> LoadBody(state: Load<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
+internal fun <T : Any> LoadBody(state: Load<T>, onRetry: () -> Unit, content: @Composable (T) -> Unit) {
     when (state) {
         Load.Loading -> SkeletonRows()
         Load.Failed -> Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -87,7 +87,7 @@ private fun <T : Any> LoadBody(state: Load<T>, onRetry: () -> Unit, content: @Co
 }
 
 @Composable
-private fun Empty(title: Int, body: Int? = null) {
+internal fun Empty(title: Int, body: Int? = null) {
     Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         if (body != null) Text(stringResource(body), color = MaterialTheme.colorScheme.onSurfaceVariant)
