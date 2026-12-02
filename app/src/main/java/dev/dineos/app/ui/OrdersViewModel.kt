@@ -118,6 +118,7 @@ class OrdersViewModel @Inject constructor(
     private var loading: Job? = null
     private var streaming: Job? = null
     private var streamingDay: LocalDate? = null
+    private var streamingZone: ZoneId? = null
     private var visible = false
     private var refused = false // the server said 403: this person's role has no live feed
     private var lastToday = today()
@@ -136,15 +137,15 @@ class OrdersViewModel @Inject constructor(
         viewModelScope.launch {
             // Not on null: a wipe empties the account, and a reload then would refill the cache.
             accounts.account.filterNotNull().map { a -> runCatching { ZoneId.of(a.timezone) }.getOrNull() ?: clock.zone }.distinctUntilChanged().collect { z ->
-                val firstAnswer = zoneKnown.complete(Unit)
+                zoneKnown.complete(Unit)
                 if (z == zone) return@collect
                 val following = day.value == lastToday
                 zone = z
                 lastToday = today()
                 if (following) day.value = lastToday
-                // A stream still waiting for the zone pulls on opening, with this zone: a second
-                // pull from here would only repeat it.
-                if (!(firstAnswer && streaming?.isActive == true)) refresh()
+                // A running stream is on the old zone, so syncStream restarts it, and its pull
+                // (which cancels this refresh) is the load.
+                refresh()
                 syncStream()
             }
         }
@@ -224,13 +225,14 @@ class OrdersViewModel @Inject constructor(
     private fun syncStream() {
         val d = day.value
         val wanted = visible && !refused && d == today()
-        if (wanted && streaming?.isActive == true && streamingDay == d) return
+        if (wanted && streaming?.isActive == true && streamingDay == d && streamingZone == zone) return
         streaming?.cancel()
         streaming = null
         streamingDay = null
         live.value = null
         if (!wanted) return
         streamingDay = d
+        streamingZone = zone
         // The stream's first pull is this day's load: until it lands the screen is loading.
         loading?.cancel()
         refreshing.value = true

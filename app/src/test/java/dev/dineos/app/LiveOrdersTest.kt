@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import mockwebserver3.MockResponse
@@ -380,6 +381,21 @@ class LiveOrdersViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
         coVerify(exactly = 0) { repository.load(any(), any()) }
+    }
+
+    @Test
+    fun `a zone that arrives after the stream opened restarts it, so reconnect pulls ask for the right day`() = runTest {
+        account.value = null
+        val zones = mutableListOf<ZoneId>()
+        every { repository.live(any(), any(), any(), any()) } answers {
+            zones += secondArg<ZoneId>()
+            flow { emit(LiveState.Live); awaitCancellation() }
+        }
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
+        vm.resume()
+        advanceTimeBy(1_000) // past the wait for the account
+        account.value = Account("t", "Spice Route Kitchen", "owner", "Pacific/Auckland")
+        assertEquals(listOf(ZoneId.of("America/Toronto"), ZoneId.of("Pacific/Auckland")), zones)
     }
 
     @Test
