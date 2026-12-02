@@ -10,6 +10,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.api.AuthApi
 import dev.dineos.api.model.LoginIn
 import dev.dineos.api.model.RefreshIn
+import dev.dineos.api.model.ResetRequestIn
 import dev.dineos.app.R
 import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.LocalData
@@ -17,6 +18,7 @@ import dev.dineos.app.data.manages
 import dev.dineos.app.data.ChecklistRepository
 import dev.dineos.app.data.ItemRow
 import dev.dineos.app.data.PushRegistrar
+import dev.dineos.app.data.ResetApi
 import dev.dineos.app.data.ReceiptsRepository
 import dev.dineos.app.data.ScheduleRepository
 import dev.dineos.app.data.Session
@@ -51,7 +53,7 @@ import java.time.ZonedDateTime
 import javax.inject.Inject
 
 @HiltViewModel
-class LoginViewModel @Inject constructor(private val auth: AuthApi, private val session: Session) : ViewModel() {
+class LoginViewModel @Inject constructor(private val auth: AuthApi, private val reset: ResetApi, private val session: Session) : ViewModel() {
     var email by mutableStateOf("")
     var password by mutableStateOf("")
     var busy by mutableStateOf(false)
@@ -87,6 +89,56 @@ class LoginViewModel @Inject constructor(private val auth: AuthApi, private val 
                 error = R.string.login_offline
             }
             busy = false
+        }
+    }
+
+    // ---- Forgot password ----
+    // The server mails a reset link to the dashboard's page; the phone only asks. It answers 202
+    // whether or not the address has an account, so "sent" never says which.
+
+    var resetOpen by mutableStateOf(false)
+        private set
+    var resetEmail by mutableStateOf("")
+    var resetBusy by mutableStateOf(false)
+        private set
+
+    /** What the last ask came to: the confirmation or why it failed. Null before the first ask. */
+    @get:StringRes
+    var resetNote by mutableStateOf<Int?>(null)
+        private set
+    var resetSent by mutableStateOf(false)
+        private set
+
+    fun openReset() {
+        resetEmail = email.trim()
+        resetNote = null
+        resetSent = false
+        resetOpen = true
+    }
+
+    fun closeReset() {
+        resetOpen = false
+    }
+
+    val canRequestReset get() = !resetBusy && resetEmail.isNotBlank()
+
+    fun requestReset() {
+        if (!canRequestReset) return
+        resetBusy = true
+        resetNote = null
+        viewModelScope.launch {
+            try {
+                val reply = reset.request(ResetRequestIn(email = resetEmail.trim()))
+                when {
+                    reply.isSuccessful -> { resetSent = true; resetNote = R.string.reset_sent }
+                    reply.code() == 422 -> resetNote = R.string.reset_bad_email
+                    reply.code() == 429 -> resetNote = R.string.login_slow_down
+                    else -> resetNote = R.string.reset_failed
+                }
+            } catch (_: IOException) {
+                resetNote = R.string.login_offline
+            }
+            resetBusy = false
         }
     }
 }

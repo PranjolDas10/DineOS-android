@@ -12,6 +12,7 @@ import dev.dineos.app.data.ConfirmLineBody
 import dev.dineos.app.data.ConfirmResult
 import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.ReceiptsRepository
+import dev.dineos.app.data.UploadFailure
 import dev.dineos.app.data.manages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -222,6 +223,8 @@ data class ReceiptsUi(
     val refreshing: Boolean = true,
     /** Receipts still "uploaded" long after they were sent: the server isn't getting to them. */
     val stuck: Set<String> = emptySet(),
+    /** Why the last send of the phone's photos failed, while they are still queued. */
+    val failure: UploadFailure? = null,
 ) {
     val toReview get() = receipts.orEmpty().count { it.status == "parsed" }
     /** On the phone or being read, and not yet given up on. */
@@ -263,6 +266,7 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
         combine(repository.pending, receipts, offline, refreshing, accounts.account) { pending, list, off, busy, account ->
             ReceiptsUi(pending.size, account?.roleKind.manages, list, off, busy, list.orEmpty().filter { isStuck(it, now()) }.mapTo(HashSet()) { it.id.toString() })
         }
+            .combine(repository.lastFailure) { ui, failure -> ui.copy(failure = failure.takeIf { ui.uploading > 0 }) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReceiptsUi())
 
     suspend fun load() {

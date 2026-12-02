@@ -15,6 +15,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -402,6 +414,7 @@ fun SettingsScreen(vm: MoreViewModel, onBack: () -> Unit, onSignOut: () -> Unit)
                     }
                 }
             }
+            if (ui.role == dev.dineos.app.data.Role.Owner) RestaurantSection()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.settings_account), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 ui.account?.let {
@@ -427,7 +440,60 @@ fun SettingsScreen(vm: MoreViewModel, onBack: () -> Unit, onSignOut: () -> Unit)
     }
 }
 
-/** "Nov 23 – 29" or "Nov 29 – Dec 5": the week's two ends, the month named once when shared. */
+/** The restaurant's name, time zone and currency, for its owner (the server refuses anyone else). */
+@Composable
+private fun RestaurantSection(vm: RestaurantSettingsViewModel = hiltViewModel()) {
+    LaunchedEffect(Unit) { vm.load() }
+    val problem = vm.problem
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.settings_restaurant), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        when (vm.loaded) {
+            Load.Loading -> Text(stringResource(R.string.loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Load.Failed -> {
+                Status(lucide(R.drawable.lucide_cloud_off), stringResource(R.string.restaurant_load_failed), LocalTokens.current.warn)
+                OutlinedButton(onClick = vm::load, Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.retry)) }
+            }
+            is Load.Ready -> {
+                OutlinedTextField(
+                    value = vm.name,
+                    onValueChange = { vm.name = it; vm.edited() },
+                    label = { Text(stringResource(R.string.restaurant_name)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = vm.timezone,
+                    onValueChange = { vm.timezone = it; vm.edited() },
+                    label = { Text(stringResource(R.string.restaurant_timezone)) },
+                    supportingText = { Text(stringResource(R.string.restaurant_timezone_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = vm.currency,
+                    onValueChange = { vm.currency = it.take(3).uppercase(); vm.edited() },
+                    label = { Text(stringResource(R.string.restaurant_currency)) },
+                    supportingText = { Text(stringResource(R.string.restaurant_currency_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { vm.save() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Said only once something is changed, so a form just opened doesn't open in red.
+                if (vm.changed && problem != null) Status(Icons.Rounded.Warning, stringResource(problem), MaterialTheme.colorScheme.error)
+                vm.note?.let { Status(Icons.Rounded.Warning, stringResource(it), MaterialTheme.colorScheme.error, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+                if (vm.saved) Status(Icons.Rounded.CheckCircle, stringResource(R.string.restaurant_saved), MaterialTheme.colorScheme.onSurface, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Button(onClick = vm::save, enabled = vm.canSave, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(if (vm.busy) R.string.restaurant_saving else R.string.restaurant_save))
+                }
+            }
+        }
+    }
+}
+
+/** "Nov 23– 29" or "Nov 29 – Dec 5": the week's two ends, the month named once when shared. */
 internal fun weekLabel(monday: LocalDate): String {
     val end = monday.plusDays(6)
     val month = DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US)

@@ -9,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.dineos.api.SchedulingApi
+import dev.dineos.api.model.StaffOut
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
 import java.io.IOException
@@ -65,8 +66,9 @@ val AddShifts = object : Migration(4, 5) {
     }
 }
 
-/** One shift of a browsed week. An empty [name] is a person no longer on the staff list. */
-data class WeekShift(val id: String, val name: String, val start: Instant, val end: Instant, val note: String?, val role: String? = null)
+/** One shift of a browsed week. An empty [name] is a person no longer on the staff list. [mine] is
+ * a shift of the staff member linked to the person signed in (staff.user_id). */
+data class WeekShift(val id: String, val name: String, val start: Instant, val end: Instant, val note: String?, val role: String? = null, val mine: Boolean = false)
 
 /** Today's shifts, read-only on the phone (the week is built on the dashboard). The screen reads
  * the cache; [load] fills it. */
@@ -116,7 +118,11 @@ class ScheduleRepository @Inject constructor(
     suspend fun week(monday: LocalDate, zone: ZoneId): List<WeekShift>? = try {
         val reply = api.listShifts(monday.atStartOfDay(zone).toInstant().toString(), monday.plusDays(7).atStartOfDay(zone).toInstant().toString())
         val list = reply.body() ?: throw IOException("HTTP ${reply.code()}")
-        val names = if (list.items.isEmpty()) emptyMap() else staffNames()
+        val staff = if (list.items.isEmpty()) emptyList() else staffList()
+        val names = staff.associate { it.id to it.name }
+        // The staff rows linked to me: more than one is possible (a person on two crews), so a set.
+        val me = accounts.me()?.userId
+        val mine = if (me == null) emptySet() else staff.filter { it.userId == me }.mapTo(HashSet()) { it.id }
         list.items.map {
             WeekShift(
                 it.id.toString(),
@@ -125,6 +131,7 @@ class ScheduleRepository @Inject constructor(
                 OffsetDateTime.parse(it.endsAt).toInstant(),
                 it.note?.takeIf(String::isNotBlank),
                 it.role?.takeIf(String::isNotBlank),
+                mine = it.staffId in mine,
             )
         }.sortedWith(compareBy({ it.start }, { it.name.lowercase() }))
     } catch (_: IOException) {
@@ -134,15 +141,17 @@ class ScheduleRepository @Inject constructor(
     }
 
     /** Every staff member's name by id: shifts carry only the id. */
-    private suspend fun staffNames(): Map<UUID, String> {
-        val names = mutableMapOf<UUID, String>()
+    private suspend fun staffNames(): Map<UUID, String> = staffList().associate { it.id to it.name }
+
+    private suspend fun staffList(): List<StaffOut> {
+        val staff = mutableListOf<StaffOut>()
         var cursor: UUID? = null
         do {
             val reply = api.listStaff(cursor)
             val page = reply.body() ?: throw IOException("HTTP ${reply.code()}")
-            page.items.forEach { names[it.id] = it.name }
+            staff += page.items
             cursor = page.nextCursor
         } while (cursor != null)
-        return names
+        return staff
     }
 }

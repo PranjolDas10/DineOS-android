@@ -21,9 +21,11 @@ import dev.dineos.api.InventoryApi
 import dev.dineos.api.MenuApi
 import dev.dineos.api.OrdersApi
 import dev.dineos.api.ReceiptsApi
+import dev.dineos.api.RestaurantApi
 import dev.dineos.api.SchedulingApi
 import dev.dineos.app.data.AddUploads
 import dev.dineos.app.data.ConfirmApi
+import dev.dineos.app.data.ResetApi
 import dev.dineos.app.data.EmulatorDns
 import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
@@ -180,11 +182,19 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun restaurantApi(retrofit: Retrofit): RestaurantApi = retrofit.create(RestaurantApi::class.java)
+
+    @Provides
+    @Singleton
     fun pushTokens(tokens: FirebasePushTokens): PushTokens = tokens
 
     @Provides
     @Singleton
     fun confirmApi(retrofit: Retrofit): ConfirmApi = retrofit.create(ConfirmApi::class.java)
+
+    @Provides
+    @Singleton
+    fun resetApi(retrofit: Retrofit): ResetApi = retrofit.create(ResetApi::class.java)
 
     @Provides
     @Singleton

@@ -6,7 +6,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.dineos.api.AuthApi
+import dev.dineos.api.RestaurantApi
 import dev.dineos.api.model.Me
+import dev.dineos.api.model.ResetRequestIn
+import dev.dineos.api.model.RestaurantOut
+import dev.dineos.api.model.RestaurantPatch
+import retrofit2.http.Body
+import retrofit2.http.POST
+import retrofit2.Response
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -148,5 +155,61 @@ class AccountRepository @Inject constructor(private val auth: AuthApi, private v
         /** For the shifts' day and zone: wrong only for this long after the restaurant's midnight. */
         const val MeFreshMillis = 30_000L
         const val RefreshFreshMillis = 5_000L
+    }
+}
+
+/** The request-a-reset call, by hand: the server answers 202 with no body, which the generated
+ * `Response<Any>` can't read. Unit tells Retrofit not to try. */
+interface ResetApi {
+    @POST("v1/auth/password-reset")
+    suspend fun request(@Body body: ResetRequestIn): Response<Unit>
+}
+
+sealed interface RestaurantSaved {
+    data class Done(val restaurant: RestaurantOut) : RestaurantSaved
+    /** Someone saved first (the version moved): the form should reload. */
+    data object Changed : RestaurantSaved
+    data object Offline : RestaurantSaved
+    /** The API's own words (problem+json `detail`), when it sent any. */
+    data class Rejected(val detail: String?) : RestaurantSaved
+}
+
+/** The restaurant's name, time zone and currency. Live, not queued: only an owner changes them,
+ * rarely, and a time zone moves every business day, so it is worth seeing the server take it. */
+@Singleton
+class RestaurantRepository @Inject constructor(private val api: RestaurantApi, private val accounts: AccountRepository) {
+    /** Null when the server couldn't be reached or answered with an error. */
+    suspend fun load(): RestaurantOut? = try {
+        api.getRestaurant().body()
+    } catch (_: IOException) {
+        null
+    } catch (_: SerializationException) {
+        null
+    }
+
+    /** Sends only what differs from [current] (the copy the form was filled from), against its
+     * version (If-Match), so a save can't overwrite a change made on the dashboard meanwhile. */
+    suspend fun save(current: RestaurantOut, name: String, timezone: String, currency: String): RestaurantSaved = try {
+        val patch = RestaurantPatch(
+            name = name.trim().takeIf { it != current.name },
+            timezone = timezone.trim().takeIf { it != current.timezone },
+            currency = currency.trim().uppercase().takeIf { it != current.currency },
+        )
+        val reply = api.updateRestaurant(patch, "\"${current.version}\"")
+        val saved = reply.body()
+        when {
+            saved != null -> {
+                // The app's own copy (the name in More, the zone for "today") follows at once.
+                accounts.invalidate()
+                accounts.refresh()
+                RestaurantSaved.Done(saved)
+            }
+            reply.code() == 412 -> RestaurantSaved.Changed
+            else -> RestaurantSaved.Rejected(problemDetail(reply.errorBody()?.string()))
+        }
+    } catch (_: IOException) {
+        RestaurantSaved.Offline
+    } catch (_: SerializationException) {
+        RestaurantSaved.Rejected(null)
     }
 }

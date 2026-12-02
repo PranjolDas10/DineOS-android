@@ -44,6 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -165,11 +167,59 @@ fun LoginScreen(vm: LoginViewModel) {
                 ) {
                     Text(stringResource(if (vm.busy) R.string.login_busy else R.string.login_submit))
                 }
+                TextButton(onClick = vm::openReset, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(R.string.reset_link))
+                }
                 Spacer(Modifier.weight(1f))
             }
         }
     }
+    if (vm.resetOpen) ResetDialog(vm)
 }
+
+/** Asks for the reset link. The server mails it to the dashboard's reset page and answers the
+ * same whether or not the address has an account, so the confirmation promises nothing more. */
+@Composable
+private fun ResetDialog(vm: LoginViewModel) {
+    AlertDialog(
+        onDismissRequest = vm::closeReset,
+        title = { Text(stringResource(R.string.reset_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!vm.resetSent) {
+                    Text(stringResource(R.string.reset_body))
+                    OutlinedTextField(
+                        value = vm.resetEmail,
+                        onValueChange = { vm.resetEmail = it },
+                        label = { Text(stringResource(R.string.login_email)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { vm.requestReset() }),
+                        modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.EmailAddress },
+                    )
+                }
+                vm.resetNote?.let {
+                    val ok = vm.resetSent
+                    Status(
+                        if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                        stringResource(it),
+                        if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (vm.resetSent) TextButton(onClick = vm::closeReset) { Text(stringResource(R.string.reset_done)) }
+            else TextButton(onClick = vm::requestReset, enabled = vm.canRequestReset, modifier = Modifier.heightIn(min = 56.dp)) {
+                Text(stringResource(if (vm.resetBusy) R.string.reset_busy else R.string.reset_send))
+            }
+        },
+        dismissButton = if (vm.resetSent) null else ({ TextButton(onClick = vm::closeReset, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.cancel)) } }),
+    )
+}
+
+
 
 /** An icon with its words: a state is never told by color alone. The icon is sized in sp, so at
  * a large font it grows with its words instead of shrinking to a speck beside them. */
