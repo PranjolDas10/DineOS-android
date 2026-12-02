@@ -28,6 +28,7 @@ import dev.dineos.app.ui.todaysShifts
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import kotlinx.coroutines.flow.flowOf
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +104,7 @@ class ScheduleRepositoryTest {
 
     private fun staff(id: UUID, name: String) = StaffOut(id, name, 1500, true, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
 
-    private fun repository(zone: String = "UTC") = ScheduleRepository(api, auth, dao, Clock.fixed(Instant.parse("2026-11-29T12:00:00Z"), ZoneId.of(zone)))
+    private fun repository(zone: String = "UTC") = ScheduleRepository(api, AccountRepository(auth, mockk(relaxed = true) { every { account } returns flowOf(null) }), dao, Clock.fixed(Instant.parse("2026-11-29T12:00:00Z"), ZoneId.of(zone)))
 
     @Test
     fun `asks for the restaurant's day, not the phone's, and names every shift`() = runTest {

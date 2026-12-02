@@ -48,7 +48,7 @@ class ChecklistRepository @Inject constructor(
 
     suspend fun check(row: ItemRow, checked: Boolean) {
         dao.check(PendingCheck(uuid7().toString(), row.runId, row.itemId, checked, Instant.now().toString()))
-        scheduler.request()
+        scheduler.request(Queue.Checklist)
     }
 
     /** Checks the item off with a photo as proof. The photo is kept on the phone until the
@@ -57,7 +57,7 @@ class ChecklistRepository @Inject constructor(
         val id = uuid7().toString()
         savePhoto(open, photo(id))
         dao.prove(PendingCheck(id, row.runId, row.itemId, true, Instant.now().toString()), PendingPhoto(id, row.runId, row.itemId))
-        scheduler.request()
+        scheduler.request(Queue.Checklist)
     }
 
     private fun photo(checkId: String) = File(photos, "$checkId.jpg")

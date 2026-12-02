@@ -309,7 +309,7 @@ class StockRepository @Inject constructor(
     /** [qty] in the ingredient's base unit. */
     suspend fun count(ingredientId: String, qty: BigDecimal) {
         dao.insert(PendingCount(uuid7().toString(), ingredientId, qty.toPlainString(), Instant.now().toString()))
-        scheduler.request()
+        scheduler.request(Queue.Stock)
     }
 
     /** [quantity] in the base unit; [photo] opens the picture to keep, if one was taken. */
@@ -317,7 +317,7 @@ class StockRepository @Inject constructor(
         val id = uuid7().toString()
         if (photo != null) savePhoto(photo, photoFile(id))
         dao.insert(PendingWaste(id, ingredientId, quantity.toPlainString(), reason, note, Instant.now().toString(), photo != null))
-        scheduler.request()
+        scheduler.request(Queue.Stock)
     }
 
     private fun photoFile(id: String) = File(photos, "$id.jpg")
