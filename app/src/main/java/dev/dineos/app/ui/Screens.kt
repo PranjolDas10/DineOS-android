@@ -250,6 +250,10 @@ internal fun syncStatus(sync: SyncState): Triple<ImageVector, String, Color> {
 
 @Composable
 internal fun SyncChip(sync: SyncState) {
+    // All sent is the normal state, and a chip that says so on every screen is noise. The chip
+    // appears when there is something to know: pending, offline, a conflict or a refusal. The
+    // Sync screen under More still shows "Synced" and when.
+    if (sync == SyncState.Synced && LocalConflicts.current.count == 0 && LocalRefused.current.count == 0) return
     val (icon, long, color) = syncStatus(sync)
     // The count is the point of the chip, so when the long form doesn't fit (a large font) the
     // chip says the short form rather than ellipsizing the number away. Measured, not guessed

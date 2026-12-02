@@ -44,9 +44,14 @@ import javax.inject.Inject
 // ---- What each More entry is, and who gets it ----
 
 /** The rows of the More screen. A table, so who sees what is one place and a test reads it. */
-enum class MoreEntry(val managersOnly: Boolean) {
-    Schedule(true), Recipes(true), PurchaseOrders(true), Suppliers(false), Waste(false), PriceAlerts(true), Alerts(false), Sync(false), Settings(false),
+enum class MoreEntry(val managersOnly: Boolean, val section: MoreSection) {
+    Schedule(true, MoreSection.People), Customers(true, MoreSection.People),
+    Recipes(true, MoreSection.Kitchen), PurchaseOrders(true, MoreSection.Kitchen), Suppliers(false, MoreSection.Kitchen), Waste(false, MoreSection.Kitchen), PriceAlerts(true, MoreSection.Kitchen),
+    Alerts(false, MoreSection.App), Sync(false, MoreSection.App), Settings(false, MoreSection.App),
 }
+
+/** The headings the More list is split under, in the order they show. */
+enum class MoreSection { People, Kitchen, App }
 
 fun moreEntries(role: Role?): List<MoreEntry> = MoreEntry.entries.filter { !it.managersOnly || role.manages }
 

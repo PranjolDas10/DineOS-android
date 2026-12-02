@@ -27,6 +27,7 @@ import dev.dineos.app.data.Tokens
 import dev.dineos.app.data.WeekShift
 import dev.dineos.app.data.manages
 import dev.dineos.app.ui.MoreEntry
+import dev.dineos.app.ui.MoreSection
 import dev.dineos.app.ui.TabKind
 import dev.dineos.app.ui.fraction
 import dev.dineos.app.ui.mondayOf
@@ -90,6 +91,15 @@ class RoleGatingTest {
             staff,
         )
         assertEquals(MoreEntry.entries, moreEntries(Role.Owner))
+    }
+
+    @Test
+    fun `more is split under three headings, and staff do not see the customers`() {
+        assertEquals(MoreSection.entries, moreEntries(Role.Owner).map { it.section }.distinct())
+        assertTrue(MoreEntry.Customers in moreEntries(Role.Manager))
+        assertFalse(MoreEntry.Customers in moreEntries(Role.Staff))
+        // Staff still get the two sections that have something for them, and no empty heading.
+        assertEquals(listOf(MoreSection.Kitchen, MoreSection.App), moreEntries(Role.Staff).map { it.section }.distinct())
     }
 }
 

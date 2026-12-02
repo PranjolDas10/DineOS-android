@@ -34,6 +34,10 @@ enum class CountUnit(val label: String, private val perBase: BigDecimal, val ste
     L("L", BigDecimal(1000), BigDecimal("0.5")),
     Each("each", BigDecimal.ONE, BigDecimal.ONE);
 
+    /** Half a kilo is right for a tub of butter and hopeless for a 25 kg sack: from 10 up the
+     * stepper moves by one. */
+    fun stepAt(now: BigDecimal): BigDecimal = if (this != Each && now >= BigDecimal.TEN) BigDecimal.ONE else step
+
     fun fromBase(base: BigDecimal): BigDecimal = base.divide(perBase, 3, RoundingMode.HALF_UP)
     fun toBase(shown: BigDecimal): BigDecimal = shown.multiply(perBase).stripTrailingZeros()
 
@@ -59,15 +63,17 @@ fun parseAmount(text: String): BigDecimal? =
 /** A stepper press: one [CountUnit.step] up or down from what's typed, never below zero. */
 fun step(text: String, unit: CountUnit, up: Boolean): String {
     val now = parseAmount(text) ?: BigDecimal.ZERO
-    return plain((if (up) now + unit.step else now - unit.step).max(BigDecimal.ZERO))
+    val by = unit.stepAt(now)
+    return plain((if (up) now + by else now - by).max(BigDecimal.ZERO))
 }
 
 enum class StockFilter { All, Reorder, Uncounted }
 
 fun StockFilter.keeps(item: StockItem) = when (this) {
     StockFilter.All -> true
-    StockFilter.Reorder -> item.status == StockStatus.Low || item.status == StockStatus.Out
-    StockFilter.Uncounted -> item.status == StockStatus.Untracked
+    // A negative estimate isn't "out": it can't be trusted either way, so it asks for a count instead.
+    StockFilter.Reorder -> !item.needsCount && (item.status == StockStatus.Low || item.status == StockStatus.Out)
+    StockFilter.Uncounted -> item.status == StockStatus.Untracked || item.needsCount
 }
 
 /** Waste being logged. Kept here, not in the sheet, so it survives the trip to the camera. */

@@ -14,6 +14,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +100,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class DishRoute(val id: String)
 @Serializable data object PurchaseOrdersRoute
 @Serializable data object SuppliersRoute
+@Serializable data object CustomersRoute
+@Serializable data class CustomerRoute(val id: String)
 @Serializable data object WasteLogRoute
 @Serializable data object SyncRoute
 @Serializable data object SettingsRoute
@@ -109,7 +112,7 @@ import kotlinx.serialization.Serializable
 /** The screens only owners and managers are offered. */
 private val ManagerRoutes = listOf(
     OrdersRoute::class, ReceiptsRoute::class, ReviewRoute::class, ScheduleRoute::class,
-    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, EditRecordRoute::class, PurchaseOrdersRoute::class,
+    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, CustomersRoute::class, CustomerRoute::class, EditRecordRoute::class, PurchaseOrdersRoute::class,
 )
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
@@ -139,6 +142,8 @@ fun AppShell(
     onTargetHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    // Read-only and only opened from More, so it is made with the shell and not passed in.
+    val customers: CustomersViewModel = hiltViewModel()
     val moreUi by more.ui.collectAsStateWithLifecycle()
     val role = moreUi.role
     // Staff have no Orders tab: the server refuses them, so the bar doesn't offer it.
@@ -317,6 +322,7 @@ fun AppShell(
                                 MoreEntry.Recipes -> RecipesRoute
                                 MoreEntry.PurchaseOrders -> PurchaseOrdersRoute
                                 MoreEntry.Suppliers -> SuppliersRoute
+                                MoreEntry.Customers -> CustomersRoute
                                 MoreEntry.Waste -> WasteLogRoute
                                 MoreEntry.PriceAlerts -> PriceAlertsRoute
                                 MoreEntry.Alerts -> AlertsRoute
@@ -333,6 +339,8 @@ fun AppShell(
                 composable<DishRoute> { entry -> DishScreen(reference, entry.toRoute<DishRoute>().id, onBack = { nav.popBackStack() }) }
                 composable<PurchaseOrdersRoute> { PurchaseOrdersScreen(onBack = { nav.popBackStack() }) }
                 composable<SuppliersRoute> { SuppliersScreen(edits, onBack = { nav.popBackStack() }, onEdit = if (role.manages) editRecord(RecordKind.Supplier) else null) }
+                composable<CustomersRoute> { CustomersScreen(customers, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(CustomerRoute(it)) }) }
+                composable<CustomerRoute> { entry -> CustomerScreen(customers, entry.toRoute<CustomerRoute>().id, onBack = { nav.popBackStack() }) }
                 composable<WasteLogRoute> { WasteScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<SyncRoute> { SyncScreen(more, onBack = { nav.popBackStack() }) }
                 composable<SettingsRoute> { SettingsScreen(more, onBack = { nav.popBackStack() }, onSignOut = today::signOut) }

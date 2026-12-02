@@ -16,6 +16,7 @@ import dev.dineos.api.AlertsApi
 import dev.dineos.api.AuthApi
 import dev.dineos.api.DevicesApi
 import dev.dineos.api.ChecklistsApi
+import dev.dineos.api.CustomersApi
 import dev.dineos.api.InventoryApi
 import dev.dineos.api.MenuApi
 import dev.dineos.api.OrdersApi
@@ -154,6 +155,10 @@ object AppModule {
     @Provides
     @Singleton
     fun inventoryApi(retrofit: Retrofit): InventoryApi = retrofit.create(InventoryApi::class.java)
+
+    @Provides
+    @Singleton
+    fun customersApi(retrofit: Retrofit): CustomersApi = retrofit.create(CustomersApi::class.java)
 
     @Provides
     @Singleton

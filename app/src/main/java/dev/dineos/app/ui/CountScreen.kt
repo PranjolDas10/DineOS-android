@@ -101,6 +101,18 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((St
     LaunchedEffect(Unit) { vm.refresh() }
     val snackbar = remember { SnackbarHostState() }
     PhotoDroppedNote(vm.photoDropped, snackbar)
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val matched = stringResource(R.string.count_matched)
+    // One tap for a shelf that is as expected: the same count the sheet would save.
+    val onMatches = { item: StockItem ->
+        item.onHand?.let { have ->
+            vm.saveCount(item.ingredientId, plain(CountUnit.of(item.baseUnit).fromBase(have)))
+            haptics.confirm()
+            scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(matched.format(item.name)) }
+        }
+        Unit
+    }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.tab_count_title)) }, actions = { SyncChip(ui.sync) }) },
@@ -117,7 +129,7 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((St
             )
         },
     ) { padding ->
-        PullToRefreshBox(isRefreshing = ui.refreshing && ui.items.isEmpty(), onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = vm::refresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             // Bottom padding clears the FAB, so the last row can be scrolled out from under it.
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                 item(key = "filters") { Filters(ui, vm::filter) }
@@ -139,7 +151,7 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((St
                 // One sticky header per shelf, so a long list still says where you are standing.
                 groupByArea(ui.shown).forEach { (area, rows) ->
                     stickyHeader(key = "area-$area") { AreaHeader(area, rows.size) }
-                    items(rows, key = { it.ingredientId }) { item -> StockLine(item, onOpen = { vm.openCount(item.ingredientId) }) }
+                    items(rows, key = { it.ingredientId }) { item -> StockLine(item, onOpen = { vm.openCount(item.ingredientId) }, onMatches = { onMatches(item) }) }
                 }
             }
         }
@@ -214,9 +226,9 @@ private fun AreaHeader(area: String, count: Int) {
 
 /** Icon, words and color for a level; never color alone. */
 @Composable
-private fun StockBadge(status: StockStatus) {
+private fun StockBadge(status: StockStatus, needsCount: Boolean = false) {
     val tokens = LocalTokens.current
-    val (icon, text, color) = when (status) {
+    val (icon, text, color) = if (needsCount) Triple(R.drawable.lucide_circle_dashed, R.string.count_needs_count, tokens.fgMuted) else when (status) {
         StockStatus.Ok -> Triple(R.drawable.lucide_circle_check, R.string.stock_ok, tokens.ok)
         StockStatus.Low -> Triple(R.drawable.lucide_triangle_alert, R.string.stock_low, tokens.warn)
         StockStatus.Out -> Triple(R.drawable.lucide_ban, R.string.stock_out, tokens.danger)
@@ -241,9 +253,10 @@ private fun DeltaPill(change: BigDecimal, baseUnit: String) {
 }
 
 @Composable
-private fun StockLine(item: StockItem, onOpen: () -> Unit) {
+private fun StockLine(item: StockItem, onOpen: () -> Unit, onMatches: () -> Unit) {
     val detail = listOfNotNull(
-        item.onHand?.let { stringResource(R.string.count_on_hand, shown(it, item.baseUnit)) } ?: stringResource(R.string.stock_untracked),
+        if (item.needsCount) stringResource(R.string.count_needs_count)
+        else item.onHand?.let { stringResource(R.string.count_on_hand, shown(it, item.baseUnit)) } ?: stringResource(R.string.stock_untracked),
         item.parLevel?.let { stringResource(R.string.count_par, shown(it, item.baseUnit)) },
     ).joinToString(" · ")
     Row(
@@ -260,8 +273,14 @@ private fun StockLine(item: StockItem, onOpen: () -> Unit) {
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            StockBadge(item.status)
+            StockBadge(item.status, item.needsCount)
             item.change?.takeIf { it.signum() != 0 }?.let { DeltaPill(it, item.baseUnit) }
+        }
+        // A shelf that is as the app expects is counted in one tap, no sheet.
+        if (item.onHand != null && !item.needsCount) {
+            IconButton(onClick = onMatches, modifier = Modifier.size(48.dp)) {
+                Icon(painterIcon(R.drawable.lucide_check), stringResource(R.string.count_matches_item, item.name), tint = LocalTokens.current.fgMuted)
+            }
         }
     }
     HorizontalDivider()
@@ -309,7 +328,8 @@ private fun CountEditor(item: StockItem, onSave: (String) -> Unit, onWaste: () -
     val unit = CountUnit.of(item.baseUnit)
     val expected = item.onHand?.let { unit.fromBase(it) }
     // Starts at what's expected, so a shelf that matches is one tap, and a near miss two or three.
-    var text by rememberSaveable(item.ingredientId) { mutableStateOf(expected?.let { plain(it.max(BigDecimal.ZERO)) }.orEmpty()) }
+    // A negative estimate is not offered as the answer: the field starts empty for a real count.
+    var text by rememberSaveable(item.ingredientId) { mutableStateOf(expected?.takeIf { it.signum() >= 0 }?.let(::plain).orEmpty()) }
     val counted = parseAmount(text)
     val save = { if (counted != null) onSave(text) }
     EditorSheet(onDismiss) {
@@ -317,7 +337,8 @@ private fun CountEditor(item: StockItem, onSave: (String) -> Unit, onWaste: () -
             Text(item.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Text(
                 listOfNotNull(
-                    item.onHand?.let { stringResource(R.string.count_expected, shown(it, item.baseUnit)) } ?: stringResource(R.string.count_expected_none),
+                    if (item.needsCount) stringResource(R.string.count_expected_estimate, shown(item.onHand!!, item.baseUnit))
+                    else item.onHand?.let { stringResource(R.string.count_expected, shown(it, item.baseUnit)) } ?: stringResource(R.string.count_expected_none),
                     item.parLevel?.let { stringResource(R.string.count_par, shown(it, item.baseUnit)) },
                 ).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -485,14 +506,14 @@ fun CaptureScreen(@StringRes title: Int, onPhoto: (File) -> Unit, onBack: () -> 
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             if (maxWidth > maxHeight) {
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CameraFinder(camera, Modifier.weight(1f).fillMaxSize())
-                    Shutter(camera, onClick = take)
+                    CameraFinder(camera, Modifier.weight(1f).fillMaxSize(), invoices = false)
+                    Shutter(camera, onClick = take, invoices = false)
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CameraFinder(camera, Modifier.weight(1f).fillMaxWidth())
+                    CameraFinder(camera, Modifier.weight(1f).fillMaxWidth(), invoices = false)
                     Text(stringResource(R.string.capture_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.padding(bottom = 16.dp)) { Shutter(camera, onClick = take) }
+                    Row(Modifier.padding(bottom = 16.dp)) { Shutter(camera, onClick = take, invoices = false) }
                 }
             }
         }

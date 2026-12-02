@@ -98,7 +98,11 @@ data class StockItem(
     val status: StockStatus,
     val change: BigDecimal?,
     val storageArea: String = "other",
-)
+) {
+    /** Sales have used more than was ever received, so the number is an estimate nobody trusts:
+     * the shelf needs a count, and the screen says so instead of showing "-22.6 kg". */
+    val needsCount get() = onHand != null && onHand.signum() < 0
+}
 
 /** Applies unsent counts and waste in the order they were made (UUIDv7 ids sort by time): a
  * count sets the level, waste takes from it. A level never counted starts from zero, as on the

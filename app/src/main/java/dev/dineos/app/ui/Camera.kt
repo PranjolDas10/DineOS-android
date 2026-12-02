@@ -159,12 +159,12 @@ fun rememberCamera(): CameraState {
 
 /** The viewfinder, or why there isn't one (no camera; permission off, with the way back on). */
 @Composable
-fun CameraFinder(camera: CameraState, modifier: Modifier = Modifier, overlay: @Composable BoxScope.() -> Unit = {}) {
+fun CameraFinder(camera: CameraState, modifier: Modifier = Modifier, invoices: Boolean = true, overlay: @Composable BoxScope.() -> Unit = {}) {
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(LocalTokens.current.surfaceSunken)) {
         when {
-            !camera.hasCamera -> CameraOff(stringResource(R.string.scan_no_camera), action = null)
+            !camera.hasCamera -> CameraOff(stringResource(if (invoices) R.string.scan_no_camera else R.string.capture_no_camera), action = null)
             camera.granted -> Viewfinder(camera.controller)
-            else -> CameraOff(stringResource(R.string.scan_camera_off_body), action = camera::allow)
+            else -> CameraOff(stringResource(if (invoices) R.string.scan_camera_off_body else R.string.capture_camera_off_body), action = camera::allow)
         }
         overlay()
     }
@@ -172,8 +172,8 @@ fun CameraFinder(camera: CameraState, modifier: Modifier = Modifier, overlay: @C
 
 /** 80dp, ringed: the biggest target on the screen, where the thumb rests. */
 @Composable
-fun Shutter(camera: CameraState, onClick: () -> Unit) {
-    val label = stringResource(R.string.scan_shutter)
+fun Shutter(camera: CameraState, onClick: () -> Unit, invoices: Boolean = true) {
+    val label = stringResource(if (invoices) R.string.scan_shutter else R.string.capture_shutter)
     val enabled = camera.live && !camera.busy
     Box(
         Modifier

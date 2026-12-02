@@ -30,6 +30,7 @@ import dev.dineos.app.ui.StockFilter
 import dev.dineos.app.ui.SyncState
 import dev.dineos.app.ui.WasteDraft
 import dev.dineos.app.ui.keeps
+import dev.dineos.app.ui.lowStock
 import dev.dineos.app.ui.parseAmount
 import dev.dineos.app.ui.shown
 import dev.dineos.app.ui.step
@@ -116,6 +117,11 @@ class StockRulesTest {
         assertEquals("4", step("3.5", CountUnit.Kg, up = true))
         assertEquals("0", step("0.2", CountUnit.Kg, up = false))
         assertEquals("1", step("", CountUnit.Each, up = true))
+        // From 10 up a sack is counted in whole kilos, not halves; below 10 and for each, no change.
+        assertEquals("13", step("12", CountUnit.Kg, up = true))
+        assertEquals("9", step("10", CountUnit.Kg, up = false))
+        assertEquals("9.5", step("9", CountUnit.Kg, up = true))
+        assertEquals("21", step("20", CountUnit.Each, up = true))
         assertEquals(BigDecimal("2.5"), parseAmount(" 2,5 "))
         assertNull(parseAmount("-1"))
         assertNull(parseAmount("abc"))
@@ -136,6 +142,19 @@ class StockRulesTest {
         fun item(s: StockStatus) = StockItem("x", "x", "g", null, null, null, s, null)
         assertEquals(listOf(true, true, false, false), listOf(StockStatus.Low, StockStatus.Out, StockStatus.Ok, StockStatus.Untracked).map { StockFilter.Reorder.keeps(item(it)) })
         assertTrue(StockFilter.Uncounted.keeps(item(StockStatus.Untracked)))
+    }
+
+    @Test
+    fun `a negative estimate asks for a count instead of reading as out`() {
+        fun item(onHand: String?, s: StockStatus) = StockItem("x", "x", "g", onHand?.let(::BigDecimal), null, null, s, null)
+        val negative = item("-22600", StockStatus.Out)
+        assertTrue(negative.needsCount)
+        assertFalse(item("0", StockStatus.Out).needsCount) // really none left: reorder, not a count
+        assertFalse(item(null, StockStatus.Untracked).needsCount)
+        assertFalse(StockFilter.Reorder.keeps(negative))
+        assertTrue(StockFilter.Uncounted.keeps(negative))
+        assertTrue(StockFilter.Reorder.keeps(item("0", StockStatus.Out)))
+        assertEquals(emptyList<StockItem>(), lowStock(listOf(negative)))
     }
 }
 
