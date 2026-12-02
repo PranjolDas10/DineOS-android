@@ -423,7 +423,7 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
                     item(key = run.id) { RunHeader(run) }
                     items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { onToggle(row) }, onProve = { onProve(row) }) }
                 }
-                shiftsSection(ui.shifts, loaded = !ui.refreshing && ui.shiftsKnown)
+                shiftsSection(ui.shifts, loaded = !ui.refreshing && ui.shiftsKnown, mineOnly = ui.mineOnly)
             }
         }
     }

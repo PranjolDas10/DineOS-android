@@ -17,7 +17,7 @@ import dev.dineos.app.data.manages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.InputStream
 import java.math.BigDecimal
 import java.time.Duration
@@ -237,8 +238,9 @@ data class ReceiptsUi(
  * parse takes seconds; a minute and a half without one means the server is stuck or down. */
 val ReadingTimeout: Duration = Duration.ofSeconds(90)
 
+// Since updatedAt, not createdAt: a retried receipt starts reading again from the retry.
 fun isStuck(receipt: ReceiptOut, now: Instant, timeout: Duration = ReadingTimeout): Boolean =
-    receipt.status == "uploaded" && runCatching { Duration.between(OffsetDateTime.parse(receipt.createdAt).toInstant(), now) > timeout }.getOrDefault(false)
+    receipt.status == "uploaded" && runCatching { Duration.between(OffsetDateTime.parse(receipt.updatedAt).toInstant(), now) > timeout }.getOrDefault(false)
 
 /** Seconds to wait before asking again while something is being read: quick at first, since a
  * parse usually lands within seconds, then easing off (2, 3, 4.5, 6.8 ... capped at 15). Past
@@ -258,6 +260,8 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
     private val offline = MutableStateFlow(false)
     private val refreshing = MutableStateFlow(true)
     private val _note = MutableStateFlow<ScanNote?>(null)
+    // Wakes [watch] out of its idle wait, so a retried receipt is followed at once, not in 30 s.
+    private val wake = Channel<Unit>(Channel.CONFLATED)
 
     /** A one-off message for the snackbar; the screen clears it once shown. */
     val note: StateFlow<ScanNote?> = _note
@@ -302,7 +306,19 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
             val reading = uploading > 0 || receipts.value.orEmpty().any { it.status == "uploaded" && !isStuck(it, now()) }
             step = if (reading) step + 1 else 0
             // Past the timeout nothing is expected soon: ask rarely, and let the owner ask.
-            delay(if (reading) pollDelayMillis(step - 1) else WatchIdleMillis)
+            if (withTimeoutOrNull(if (reading) pollDelayMillis(step - 1) else WatchIdleMillis) { wake.receive() } != null) step = 0
+        }
+    }
+
+    /** Parses a failed receipt again. The row reads "Reading..." at once; the server's answer
+     * (or a 409 because someone got there first) then replaces it. */
+    fun retry(receipt: ReceiptOut) {
+        if (receipt.status != "failed") return
+        receipts.update { list -> list?.map { if (it.id == receipt.id) it.copy(status = "uploaded", failureReason = null, updatedAt = now().toString()) else it } }
+        viewModelScope.launch {
+            repository.retry(receipt.id.toString())
+            load()
+            wake.trySend(Unit)
         }
     }
 

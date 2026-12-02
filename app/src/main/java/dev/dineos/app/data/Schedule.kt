@@ -82,30 +82,37 @@ class ScheduleRepository @Inject constructor(
     val shifts: Flow<List<ShiftRow>> = dao.shifts()
 
     /** Replaces the cache with the restaurant's shifts for its local today. False when the server
-     * couldn't be reached or answered with an error; the cache then keeps what it had. */
-    suspend fun load(): Boolean = try {
+     * couldn't be reached or answered with an error; the cache then keeps what it had. With
+     * [mineOnly] (staff: the schedule is managers' only) it asks for just this person's shifts,
+     * which carry no name. */
+    suspend fun load(mineOnly: Boolean = false): Boolean = try {
         // The restaurant's own zone and date, so "today" is right for a phone in another zone. An
         // older server without /auth/me, or a failed call, falls back to the phone's.
         val me = accounts.me()
         val zone = me?.let { runCatching { ZoneId.of(it.timezone) }.getOrNull() } ?: clock.zone
         val day = me?.let { runCatching { LocalDate.parse(it.today) }.getOrNull() } ?: LocalDate.now(clock.withZone(zone))
-        val reply = api.listShifts(day.atStartOfDay(zone).toInstant().toString(), day.plusDays(1).atStartOfDay(zone).toInstant().toString())
-        val list = reply.body() ?: throw IOException("HTTP ${reply.code()}")
-        val names = if (list.items.isEmpty()) emptyMap() else staffNames()
-        dao.replace(
-            list.items.map {
-                ShiftRow(
-                    id = it.id.toString(),
-                    staffName = names[it.staffId] ?: "",
-                    startsAt = OffsetDateTime.parse(it.startsAt).toInstant().toEpochMilli(),
-                    endsAt = OffsetDateTime.parse(it.endsAt).toInstant().toEpochMilli(),
-                    note = it.note?.takeIf(String::isNotBlank),
-                    day = day.toString(),
-                    zone = zone.id,
-                    role = it.role?.takeIf(String::isNotBlank),
-                )
-            },
+        val start = day.atStartOfDay(zone).toInstant().toString()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toString()
+        fun row(id: UUID, name: String, startsAt: String, endsAt: String, note: String?, role: String?) = ShiftRow(
+            id = id.toString(),
+            staffName = name,
+            startsAt = OffsetDateTime.parse(startsAt).toInstant().toEpochMilli(),
+            endsAt = OffsetDateTime.parse(endsAt).toInstant().toEpochMilli(),
+            note = note?.takeIf(String::isNotBlank),
+            day = day.toString(),
+            zone = zone.id,
+            role = role?.takeIf(String::isNotBlank),
         )
+        val rows = if (mineOnly) {
+            val reply = api.myShifts(start, end)
+            (reply.body() ?: throw IOException("HTTP ${reply.code()}")).items.map { row(it.id, "", it.startsAt, it.endsAt, it.note, it.role) }
+        } else {
+            val reply = api.listShifts(start, end)
+            val list = reply.body() ?: throw IOException("HTTP ${reply.code()}")
+            val names = if (list.items.isEmpty()) emptyMap() else staffNames()
+            list.items.map { row(it.id, names[it.staffId] ?: "", it.startsAt, it.endsAt, it.note, it.role) }
+        }
+        dao.replace(rows)
         true
     } catch (_: IOException) {
         false

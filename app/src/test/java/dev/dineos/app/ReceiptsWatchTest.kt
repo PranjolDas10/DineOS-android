@@ -55,7 +55,13 @@ class ReceiptsWatchTest {
 
     @Test
     fun `an unreadable timestamp is never stuck`() {
-        assertFalse(isStuck(receipt("uploaded").copy(createdAt = "yesterday"), Sent))
+        assertFalse(isStuck(receipt("uploaded").copy(updatedAt = "yesterday"), Sent))
+    }
+
+    @Test
+    fun `a retried receipt reads from the retry, not from when it was first scanned`() {
+        val retried = receipt("uploaded").copy(createdAt = Sent.minusSeconds(3_600).toString(), updatedAt = Sent.toString())
+        assertFalse(isStuck(retried, Sent.plusSeconds(10)))
     }
 
     @Test

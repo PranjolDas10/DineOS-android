@@ -257,6 +257,11 @@ class ReceiptsRepository @Inject constructor(
     // The API pages newest first (DineOS PR #36), so the first page is the latest 200.
     suspend fun recent(): List<ReceiptOut>? = live { api.listReceipts(limit = 200) }?.items
 
+    /** Parses a `failed` receipt again (managers; the server counts it in the month's budget). True
+     * when the server took it, or already had it waiting; false for a 409 (it was parsed or
+     * confirmed meanwhile), a 403 or no signal, so the caller reloads and shows the truth. */
+    suspend fun retry(id: String): Boolean = live { api.retryReceipt(UUID.fromString(id)) } != null
+
     suspend fun detail(id: String): ReceiptDetail? = live { api.getReceipt(UUID.fromString(id)) }
 
     // shortcut: the first 200 ingredients, like the web; search the API when a restaurant has more.

@@ -117,7 +117,7 @@ internal fun SubScreen(
  * one of the four daily tabs. Staff see a shorter list: the server refuses them the rest. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
+fun MoreScreen(vm: MoreViewModel, unread: Int, onOpen: (MoreEntry) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var switching by rememberSaveable { mutableStateOf(false) }
@@ -156,6 +156,9 @@ fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
                 for (entry in entries) {
                     val (icon, title) = entryLook(entry)
                     MoreRow(icon, stringResource(title), onClick = { onOpen(entry) }) {
+                        if (entry == MoreEntry.Alerts && unread > 0) {
+                            Text(pluralStringResource(R.plurals.alerts_unread, unread, unread), style = MaterialTheme.typography.labelLarge)
+                        }
                         if (entry == MoreEntry.Sync) {
                             val (syncIcon, text, color) = syncStatus(ui.sync)
                             Status(syncIcon, text, color, maxLines = 1)

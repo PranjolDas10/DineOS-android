@@ -299,7 +299,7 @@ private fun Notes(vm: ReceiptsViewModel, snackbar: SnackbarHostState) {
 /** Recent receipts and where each one is: on the phone, being read, ready to review, saved. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onScanAgain: () -> Unit) {
+fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     WatchWhileStarted(vm)
     Scaffold(
@@ -331,7 +331,7 @@ fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -
                         stuck = receipt.id.toString() in ui.stuck,
                         onOpen = if (openable) ({ onOpen(receipt.id.toString()) }) else null,
                         onCheckAgain = vm::refresh,
-                        onScanAgain = onScanAgain,
+                        onRetry = { vm.retry(receipt) },
                     )
                 }
             }
@@ -363,20 +363,21 @@ private fun uploadFailureText(failure: UploadFailure): String = when (failure.ki
 }
 
 @Composable
-private fun ReceiptRow(receipt: ReceiptOut, stuck: Boolean, onOpen: (() -> Unit)?, onCheckAgain: () -> Unit, onScanAgain: () -> Unit) {
+private fun ReceiptRow(receipt: ReceiptOut, stuck: Boolean, onOpen: (() -> Unit)?, onCheckAgain: () -> Unit, onRetry: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val created = OffsetDateTime.parse(receipt.createdAt).atZoneSameInstant(zone)
     val day = receipt.receiptDate?.let { LocalDate.parse(it) } ?: created.toLocalDate()
     val subtitle = when {
         stuck -> stringResource(R.string.receipt_slow_body)
-        receipt.status == "failed" -> stringResource(R.string.receipt_failed_body)
+        // The server's own sentence (it says what to do); the generic one for an older server.
+        receipt.status == "failed" -> receipt.failureReason ?: stringResource(R.string.receipt_failed_body)
         else -> listOfNotNull(ReceiptDay.format(day), receipt.totalCents?.let { money(it.toLong()) }).joinToString(" · ")
     }
     // A receipt nobody has read yet has no supplier: say when it was scanned instead.
     val title = receipt.supplierName ?: stringResource(R.string.receipt_scanned_at, ScannedAt.format(created))
     val action = when {
         stuck -> stringResource(R.string.receipt_check_again) to onCheckAgain
-        receipt.status == "failed" -> stringResource(R.string.receipt_scan_again) to onScanAgain
+        receipt.status == "failed" -> stringResource(R.string.receipt_try_again) to onRetry
         else -> null
     }
     ListRow(title, subtitle, onOpen, action = action) { ReceiptStatus(receipt.status, stuck) }

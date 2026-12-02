@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
+import kotlinx.serialization.SerializationException
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -67,11 +68,16 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
     val ui: StateFlow<AlertsUi> = _ui
     private var loading: Job? = null
 
+    private val _unread = MutableStateFlow(0)
+
+    /** The badge: how many alerts are unread, from a one-number call, not the list. */
+    val unread: StateFlow<Int> = _unread
+
     // Sign-out waits for a load in flight, then forgets the list (this ViewModel outlives it).
     private val unhook = gate.beforeWipe { loading?.cancelAndJoin() }
 
     init {
-        viewModelScope.launch { session.tokens.collect { if (it == null) _ui.value = AlertsUi() } }
+        viewModelScope.launch { session.tokens.collect { if (it == null) reset() } }
     }
 
     override fun onCleared() = unhook()
@@ -80,6 +86,15 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
     fun reset() {
         loading?.cancel()
         _ui.value = AlertsUi()
+        _unread.value = 0
+    }
+
+    /** Asks the server for the badge number. A failed ask keeps the last one. */
+    fun refreshUnread() {
+        viewModelScope.launch {
+            val n = try { api.unreadCount().body()?.unread } catch (_: IOException) { null } catch (_: SerializationException) { null }
+            if (n != null) _unread.value = n
+        }
     }
 
     fun refresh() {
@@ -92,6 +107,8 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
                 null
             }
             _ui.update { if (list != null) AlertsUi(list) else it.copy(refreshing = false, failed = true) }
+            // The list is one page: the count comes from the server, not from counting it.
+            if (list != null) refreshUnread()
         }
     }
 
@@ -100,6 +117,7 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
         if (alert.readAt != null) return
         val now = OffsetDateTime.now().toString()
         _ui.update { ui -> ui.copy(alerts = ui.alerts?.map { if (it.id == alert.id) it.copy(readAt = now) else it }) }
+        _unread.update { maxOf(0, it - 1) }
         viewModelScope.launch { try { api.markRead(alert.id) } catch (_: IOException) { /* read again next time */ } }
     }
 }

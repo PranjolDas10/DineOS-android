@@ -81,17 +81,17 @@ class ScreensUiTest {
 
     @Test fun `a receipt stuck reading and one that failed each offer a way out`() {
         val stuck = receipt("uploaded", 1)
+        val failed = receipt("failed", 2)
         val vm = mockk<ReceiptsViewModel>(relaxed = true) {
-            every { ui } returns MutableStateFlow(ReceiptsUi(receipts = listOf(stuck, receipt("failed", 2)), refreshing = false, stuck = setOf(stuck.id.toString())))
+            every { ui } returns MutableStateFlow(ReceiptsUi(receipts = listOf(stuck, failed), refreshing = false, stuck = setOf(stuck.id.toString())))
         }
-        var scanned = false
-        rule.setContent { DineTheme { ReceiptsScreen(vm, onBack = {}, onOpen = {}, onScanAgain = { scanned = true }) } }
+        rule.setContent { DineTheme { ReceiptsScreen(vm, onBack = {}, onOpen = {}) } }
 
         rule.onNodeWithText("Taking longer than usual", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Check again").performClick()
         verify { vm.refresh() }
-        rule.onNodeWithText("Scan again").performClick()
-        assert(scanned)
+        rule.onNodeWithText("Try again").performClick()
+        verify { vm.retry(failed) }
     }
 
     @Test fun `the camera button on a line asks for photo proof of that line`() {
@@ -101,6 +101,15 @@ class ScreensUiTest {
         rule.onNodeWithContentDescription("Add photo proof for Fryer off, oil filtered").performClick()
 
         assert(proved == row)
+    }
+
+    @Test fun `no run yet today is an empty state that says when it appears, not an error`() {
+        rule.setContent { DineTheme { TodayScreen(today(TodayUi(refreshing = false, shiftsKnown = true, mineOnly = true)), onProve = {}, onLowStock = {}) } }
+
+        rule.onNodeWithText("No checklist today").assertIsDisplayed()
+        rule.onNodeWithText("It appears at the start of the day", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("My shifts today").assertIsDisplayed()
+        rule.onNodeWithText("You're not scheduled today.").assertIsDisplayed()
     }
 
     @Test fun `first load shows the list's shape, not a blank page or a spinner`() {
