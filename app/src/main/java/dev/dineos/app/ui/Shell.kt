@@ -14,7 +14,6 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.VerticalDivider
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,14 +135,13 @@ fun AppShell(
     alerts: AlertsViewModel,
     more: MoreViewModel,
     reference: ReferenceViewModel,
+    customers: CustomersViewModel,
     edits: EditViewModel,
     // Where a tapped notification asked to go; [onTargetHandled] clears it once we have.
     pushTarget: PushTarget? = null,
     onTargetHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
-    // Read-only and only opened from More, so it is made with the shell and not passed in.
-    val customers: CustomersViewModel = hiltViewModel()
     val moreUi by more.ui.collectAsStateWithLifecycle()
     val role = moreUi.role
     // Staff have no Orders tab: the server refuses them, so the bar doesn't offer it.

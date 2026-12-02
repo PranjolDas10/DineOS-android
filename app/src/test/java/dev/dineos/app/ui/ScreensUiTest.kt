@@ -134,8 +134,7 @@ class ScreensUiTest {
 
         rule.onNodeWithContentDescription("Matches expected: Butter").performClick()
 
-        // Stored as shown: 3500 g is "3.5" kg, the same text the sheet would have saved.
-        verify { vm.saveCount("ing-1", "3.5") }
+        verify { vm.confirmExpected("ing-1") }
         verify(exactly = 0) { vm.openCount(any()) }
     }
 

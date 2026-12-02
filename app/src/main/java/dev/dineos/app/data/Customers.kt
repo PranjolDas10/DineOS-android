@@ -16,7 +16,10 @@ class CustomersRepository @Inject constructor(private val api: CustomersApi) {
     /** The 200 most recent customers: one page, the server's order. Searching is on the dashboard. */
     suspend fun list(): List<CustomerOut>? = safely { api.listCustomers(limit = 200).body()?.items }
 
-    suspend fun detail(id: String): CustomerDetail? = safely { api.getCustomer(UUID.fromString(id)).body() }
+    suspend fun detail(id: String): CustomerDetail? = safely {
+        val uuid = runCatching { UUID.fromString(id) }.getOrNull() ?: return@safely null
+        api.getCustomer(uuid).body()
+    }
 
     private suspend fun <T> safely(block: suspend () -> T?): T? = try {
         block()

@@ -29,6 +29,13 @@ class CustomersViewModel @Inject constructor(private val repository: CustomersRe
 
     override fun onCleared() = unhook()
 
+    /** Sign-out or a switch: nobody's customers stay in memory for the next person. */
+    fun reset() {
+        job?.cancel()
+        list.reset()
+        _open.value = null
+    }
+
     fun openCustomer(id: String) {
         if (_open.value?.first == id && _open.value?.second is Load.Ready) return
         _open.value = id to Load.Loading

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -135,13 +136,13 @@ private fun LazyListScope.customerBody(customer: CustomerDetail) {
     }
     if (customer.channels.isNotEmpty()) {
         item(key = "channels") { SectionTitle(stringResource(R.string.customer_channels)) }
-        items(customer.channels, key = { "c-" + it.channel }) {
+        itemsIndexed(customer.channels, key = { i, it -> "c-$i-" + it.channel }) { _, it ->
             Line(channelName(it.channel), pluralStringResource(R.plurals.customer_orders, it.orders, it.orders), money(it.spendCents.toLong()))
         }
     }
     if (customer.topDishes.isNotEmpty()) {
         item(key = "dishes") { SectionTitle(stringResource(R.string.customer_dishes)) }
-        items(customer.topDishes, key = { "d-" + it.name }) {
+        itemsIndexed(customer.topDishes, key = { i, it -> "d-$i-" + it.name }) { _, it ->
             val qty = it.quantity.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString() ?: it.quantity
             Line(it.name, stringResource(R.string.customer_dish_qty, qty), money(it.salesCents.toLong()))
         }

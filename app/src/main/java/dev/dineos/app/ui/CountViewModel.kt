@@ -71,8 +71,9 @@ enum class StockFilter { All, Reorder, Uncounted }
 
 fun StockFilter.keeps(item: StockItem) = when (this) {
     StockFilter.All -> true
-    // A negative estimate isn't "out": it can't be trusted either way, so it asks for a count instead.
-    StockFilter.Reorder -> !item.needsCount && (item.status == StockStatus.Low || item.status == StockStatus.Out)
+    // A negative estimate stays here: it probably is out, and hiding it would drop it from every
+    // reorder alert. It is also in "Needs a count", and its row says so.
+    StockFilter.Reorder -> item.status == StockStatus.Low || item.status == StockStatus.Out
     StockFilter.Uncounted -> item.status == StockStatus.Untracked || item.needsCount
 }
 
@@ -183,6 +184,13 @@ class CountViewModel @Inject constructor(
     }
 
     /** [text] in the unit the screen shows. Queued at once; the sheet closes without waiting. */
+    /** "It is as expected": records the expected amount itself, in base units, so nothing is
+     * rounded through the display unit. Leaves an open sheet alone. */
+    fun confirmExpected(ingredientId: String) {
+        val have = ui.value.item(ingredientId)?.takeIf { !it.needsCount }?.onHand ?: return
+        viewModelScope.launch { repository.count(ingredientId, have) }
+    }
+
     fun saveCount(ingredientId: String, text: String) {
         val item = ui.value.item(ingredientId) ?: return
         val amount = parseAmount(text) ?: return

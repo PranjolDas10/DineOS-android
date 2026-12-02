@@ -106,11 +106,9 @@ fun CountScreen(vm: CountViewModel, onWastePhoto: () -> Unit, onEditLimits: ((St
     val matched = stringResource(R.string.count_matched)
     // One tap for a shelf that is as expected: the same count the sheet would save.
     val onMatches = { item: StockItem ->
-        item.onHand?.let { have ->
-            vm.saveCount(item.ingredientId, plain(CountUnit.of(item.baseUnit).fromBase(have)))
-            haptics.confirm()
-            scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(matched.format(item.name)) }
-        }
+        vm.confirmExpected(item.ingredientId)
+        haptics.confirm()
+        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(matched.format(item.name)) }
         Unit
     }
 
@@ -278,7 +276,7 @@ private fun StockLine(item: StockItem, onOpen: () -> Unit, onMatches: () -> Unit
         }
         // A shelf that is as the app expects is counted in one tap, no sheet.
         if (item.onHand != null && !item.needsCount) {
-            IconButton(onClick = onMatches, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = onMatches, modifier = Modifier.size(56.dp)) {
                 Icon(painterIcon(R.drawable.lucide_check), stringResource(R.string.count_matches_item, item.name), tint = LocalTokens.current.fgMuted)
             }
         }

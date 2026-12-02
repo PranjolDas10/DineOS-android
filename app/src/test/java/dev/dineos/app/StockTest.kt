@@ -122,6 +122,7 @@ class StockRulesTest {
         assertEquals("9", step("10", CountUnit.Kg, up = false))
         assertEquals("9.5", step("9", CountUnit.Kg, up = true))
         assertEquals("21", step("20", CountUnit.Each, up = true))
+        assertEquals("10", step("9.5", CountUnit.Kg, up = true)) // still under 10: half steps
         assertEquals(BigDecimal("2.5"), parseAmount(" 2,5 "))
         assertNull(parseAmount("-1"))
         assertNull(parseAmount("abc"))
@@ -145,16 +146,16 @@ class StockRulesTest {
     }
 
     @Test
-    fun `a negative estimate asks for a count instead of reading as out`() {
+    fun `a negative estimate asks for a count and keeps its place on the reorder list`() {
         fun item(onHand: String?, s: StockStatus) = StockItem("x", "x", "g", onHand?.let(::BigDecimal), null, null, s, null)
         val negative = item("-22600", StockStatus.Out)
         assertTrue(negative.needsCount)
         assertFalse(item("0", StockStatus.Out).needsCount) // really none left: reorder, not a count
         assertFalse(item(null, StockStatus.Untracked).needsCount)
-        assertFalse(StockFilter.Reorder.keeps(negative))
+        // Still on the reorder list (it probably is out) and also asking for a count.
+        assertTrue(StockFilter.Reorder.keeps(negative))
         assertTrue(StockFilter.Uncounted.keeps(negative))
-        assertTrue(StockFilter.Reorder.keeps(item("0", StockStatus.Out)))
-        assertEquals(emptyList<StockItem>(), lowStock(listOf(negative)))
+        assertEquals(listOf(negative), lowStock(listOf(negative)))
     }
 }
 
@@ -302,6 +303,23 @@ class CountViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
         coVerify { repository.count("paneer", match { it.compareTo(BigDecimal(2500)) == 0 }) }
+    }
+
+    @Test
+    fun `matches-expected records the expected amount exactly, in grams, and leaves a negative one alone`() = runTest {
+        items.value = listOf(
+            StockItem("paneer", "Paneer", "g", BigDecimal("1234.6"), null, null, StockStatus.Ok, null),
+            StockItem("mango", "Mango pulp", "g", BigDecimal("-22600"), null, null, StockStatus.Out, null),
+        )
+        val vm = CountViewModel(repository, noEdits(), session, SignOutGate())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.ui.collect { } }
+
+        vm.confirmExpected("paneer")
+        vm.confirmExpected("mango")
+
+        // 1234.6 g is "1.235 kg" on screen; the count must be the real 1234.6, not the rounded one.
+        coVerify(exactly = 1) { repository.count("paneer", match { it.compareTo(BigDecimal("1234.6")) == 0 }) }
+        coVerify(exactly = 0) { repository.count("mango", any()) }
     }
 
     @Test
