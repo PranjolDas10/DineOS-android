@@ -310,15 +310,17 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
         }
     }
 
-    /** Parses a failed receipt again. The row reads "Reading..." at once; the server's answer
-     * (or a 409 because someone got there first) then replaces it. */
+    /** Parses a failed receipt again. The row reads "Reading..." at once; if the server doesn't
+     * take it (no signal, or a 409 because someone got there first) the row goes back, and the
+     * reload shows what is true. */
     fun retry(receipt: ReceiptOut) {
         if (receipt.status != "failed") return
         receipts.update { list -> list?.map { if (it.id == receipt.id) it.copy(status = "uploaded", failureReason = null, updatedAt = now().toString()) else it } }
         viewModelScope.launch {
-            repository.retry(receipt.id.toString())
+            val taken = repository.retry(receipt.id.toString())
+            if (!taken) receipts.update { list -> list?.map { if (it.id == receipt.id) receipt else it } }
             load()
-            wake.trySend(Unit)
+            if (taken) wake.trySend(Unit)
         }
     }
 

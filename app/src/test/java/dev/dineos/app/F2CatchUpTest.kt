@@ -104,6 +104,22 @@ class RetryReceiptTest {
     }
 
     @Test
+    fun `a retry the server did not take puts the failed row back instead of leaving it reading`() = runTest {
+        val failed = failedReceipt()
+        every { repo.pending } returns flowOf(emptyList())
+        every { repo.lastFailure } returns MutableStateFlow(null)
+        coEvery { repo.retry(any()) } returns false
+        coEvery { repo.recent() } returnsMany listOf(listOf(failed), null) // then offline: no reload either
+        val vm = ReceiptsViewModel(repo, accounts)
+        vm.ui.test {
+            vm.load()
+            vm.retry(failed)
+            assertEquals("failed", expectMostRecentItem().receipts!!.single().status)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `only a failed receipt can be retried`() = runTest {
         ReceiptsViewModel(repo, accounts).retry(failedReceipt().copy(status = "parsed"))
         coVerify(exactly = 0) { repo.retry(any()) }

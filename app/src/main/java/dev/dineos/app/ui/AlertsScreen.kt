@@ -67,6 +67,7 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
     private val _ui = MutableStateFlow(AlertsUi())
     val ui: StateFlow<AlertsUi> = _ui
     private var loading: Job? = null
+    private var counting: Job? = null
 
     private val _unread = MutableStateFlow(0)
 
@@ -74,7 +75,7 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
     val unread: StateFlow<Int> = _unread
 
     // Sign-out waits for a load in flight, then forgets the list (this ViewModel outlives it).
-    private val unhook = gate.beforeWipe { loading?.cancelAndJoin() }
+    private val unhook = gate.beforeWipe { loading?.cancelAndJoin(); counting?.cancelAndJoin() }
 
     init {
         viewModelScope.launch { session.tokens.collect { if (it == null) reset() } }
@@ -85,13 +86,15 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
     /** A restaurant switch: the list belongs to the old restaurant. */
     fun reset() {
         loading?.cancel()
+        counting?.cancel()
         _ui.value = AlertsUi()
         _unread.value = 0
     }
 
     /** Asks the server for the badge number. A failed ask keeps the last one. */
     fun refreshUnread() {
-        viewModelScope.launch {
+        counting?.cancel() // an older answer must not land after a newer one, or after a reset
+        counting = viewModelScope.launch {
             val n = try { api.unreadCount().body()?.unread } catch (_: IOException) { null } catch (_: SerializationException) { null }
             if (n != null) _unread.value = n
         }
@@ -117,6 +120,7 @@ class AlertsViewModel @Inject constructor(private val api: AlertsApi, session: S
         if (alert.readAt != null) return
         val now = OffsetDateTime.now().toString()
         _ui.update { ui -> ui.copy(alerts = ui.alerts?.map { if (it.id == alert.id) it.copy(readAt = now) else it }) }
+        counting?.cancel() // a count asked before this tap would put the old number back
         _unread.update { maxOf(0, it - 1) }
         viewModelScope.launch { try { api.markRead(alert.id) } catch (_: IOException) { /* read again next time */ } }
     }
