@@ -6,9 +6,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.dineos.api.AuthApi
+import dev.dineos.api.model.Me
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -94,26 +97,56 @@ class AccountRepository @Inject constructor(private val auth: AuthApi, private v
 
     suspend fun role(): Role? = prefs.account.first()?.roleKind
 
-    /** False when the server couldn't be reached or answered with an error; the copy stays. */
-    suspend fun refresh(): Boolean = try {
-        val me = auth.me().body()
-        if (me == null) {
-            false
-        } else {
-            prefs.saveAccount(
-                Account(
-                    tenantId = me.tenantId.toString(),
-                    restaurant = me.restaurant,
-                    role = me.role.value,
-                    timezone = me.timezone,
-                    memberships = me.memberships.map { Restaurant(it.tenantId.toString(), it.restaurant, it.role.value) },
-                ),
-            )
-            true
+    private class Fetched(val at: Long, val me: Me)
+
+    private var fetched: Fetched? = null
+
+    // Monotonic: a wall clock set back must not keep a reply fresh forever.
+    private fun now() = System.nanoTime() / 1_000_000
+
+    /** Forget the last reply. A switch calls this so the account it fetches next is never the old one. */
+    suspend fun invalidate() = flight.withLock { fetched = null }
+    private val flight = Mutex()
+
+    /** /auth/me, answered from the last reply when that is [maxAgeMillis] old or less. The app
+     * asks for it at start, on opening More and before every day's shifts; one reply serves them
+     * all. A caller that comes while another is on the wire waits and gets that reply, not a
+     * second request. The reply only counts while it is for the restaurant this phone has saved:
+     * a switch or a sign-out wipes the saved account, so nothing from before it is ever served.
+     * Null when the server couldn't be reached or answered with an error. */
+    suspend fun me(maxAgeMillis: Long = MeFreshMillis): Me? = flight.withLock {
+        val saved = prefs.account.first()?.tenantId
+        fetched?.takeIf { now() - it.at < maxAgeMillis && it.me.tenantId.toString() == saved }?.let { return@withLock it.me }
+        val me = try {
+            auth.me().body()
+        } catch (_: IOException) {
+            null
+        } catch (_: SerializationException) {
+            null
         }
-    } catch (_: IOException) {
-        false
-    } catch (_: SerializationException) {
-        false
+        fetched = me?.let { Fetched(now(), it) }
+        me
+    }
+
+    /** False when the server couldn't be reached or answered with an error; the copy stays. A
+     * reply from the last few seconds is reused: a start-up asks from two places at once. */
+    suspend fun refresh(): Boolean {
+        val me = me(RefreshFreshMillis) ?: return false
+        prefs.saveAccount(
+            Account(
+                tenantId = me.tenantId.toString(),
+                restaurant = me.restaurant,
+                role = me.role.value,
+                timezone = me.timezone,
+                memberships = me.memberships.map { Restaurant(it.tenantId.toString(), it.restaurant, it.role.value) },
+            ),
+        )
+        return true
+    }
+
+    private companion object {
+        /** For the shifts' day and zone: wrong only for this long after the restaurant's midnight. */
+        const val MeFreshMillis = 30_000L
+        const val RefreshFreshMillis = 5_000L
     }
 }

@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
@@ -306,6 +307,10 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Refresh whenever the screen appears (also after signing in again), not once per ViewModel.
     LaunchedEffect(Unit) { vm.refresh() }
+    // Startup is over when the first useful thing is on screen: the list (from the phone's copy)
+    // or, with nothing cached yet, the end of the first load. Tells the system and the startup
+    // benchmark ("Fully drawn" in logcat), which is how this is measured.
+    ReportDrawnWhen { ui.runs.isNotEmpty() || !ui.refreshing }
     val snackbar = remember { SnackbarHostState() }
     PhotoDroppedNote(vm.photoDropped, snackbar)
     val haptics = rememberHaptics()

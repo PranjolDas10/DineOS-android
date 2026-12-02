@@ -8,7 +8,6 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import dev.dineos.api.AuthApi
 import dev.dineos.api.SchedulingApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
@@ -74,7 +73,7 @@ data class WeekShift(val id: String, val name: String, val start: Instant, val e
 @Singleton
 class ScheduleRepository @Inject constructor(
     private val api: SchedulingApi,
-    private val auth: AuthApi,
+    private val accounts: AccountRepository,
     private val dao: ShiftDao,
     private val clock: Clock,
 ) {
@@ -85,7 +84,7 @@ class ScheduleRepository @Inject constructor(
     suspend fun load(): Boolean = try {
         // The restaurant's own zone and date, so "today" is right for a phone in another zone. An
         // older server without /auth/me, or a failed call, falls back to the phone's.
-        val me = runCatching { auth.me().body() }.getOrNull()
+        val me = accounts.me()
         val zone = me?.let { runCatching { ZoneId.of(it.timezone) }.getOrNull() } ?: clock.zone
         val day = me?.let { runCatching { LocalDate.parse(it.today) }.getOrNull() } ?: LocalDate.now(clock.withZone(zone))
         val reply = api.listShifts(day.atStartOfDay(zone).toInstant().toString(), day.plusDays(1).atStartOfDay(zone).toInstant().toString())

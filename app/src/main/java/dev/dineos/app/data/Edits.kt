@@ -338,7 +338,7 @@ class EditRepository @Inject constructor(
      * phone has never read the record, so there is no version to make the edit against. */
     suspend fun edit(kind: RecordKind, id: String, values: Fields): Boolean {
         val stored = dao.applyEdit(kind, id, values, sending == "${kind.name}/$id") { uuid7().toString() }
-        if (stored) scheduler.request()
+        if (stored) scheduler.request(Queue.Edits, Queue.Stock)
         return stored
     }
 
@@ -348,7 +348,7 @@ class EditRepository @Inject constructor(
     suspend fun resolve(editId: String, choices: Fields): Boolean {
         val kind = dao.edit(editId)?.let { RecordKind.valueOf(it.kind) } ?: return false
         val done = dao.resolve(editId, choices.mapValues { (f, v) -> kind.normalize(f, v) })
-        if (done) scheduler.request()
+        if (done) scheduler.request(Queue.Edits, Queue.Stock)
         return done
     }
 

@@ -175,6 +175,7 @@ class SwitcherTest {
         coEvery { push.register(any()) } returns true
         coEvery { local.wipe() } returns Unit
         coEvery { accounts.refresh() } returns true
+        coEvery { accounts.invalidate() } returns Unit
         coEvery { auth.switch(any()) } returns Response.success(TokenPair("new-access", "new-refresh", "bearer", 900))
     }
 
@@ -195,6 +196,7 @@ class SwitcherTest {
             push.unregister()
             auth.switch(SwitchIn("old-refresh", tenant))
             local.wipe()
+            accounts.invalidate()
             accounts.refresh()
             push.register(any())
         }

@@ -81,7 +81,26 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+        // What `release` runs (R8, no debugger, no JIT-only startup) but signed with the debug key
+        // and allowed to reach the dev API over http, so cold start can be measured on an emulator.
+        // Never shipped: Play builds are `release`.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("String", "API_URL", "\"${debugApiUrl.get()}\"")
+        }
+        // `benchmark` without R8, for recording the baseline profile: the profile has to name the
+        // app's classes as written, and R8 rewrites them to a, b, c. R8 maps the rules onto its
+        // own names when it builds the real release. See docs/baseline-profile.md.
+        create("capture") {
+            initWith(getByName("benchmark"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += "release"
+        }
     }
+    sourceSets.getByName("capture").manifest.srcFile("src/benchmark/AndroidManifest.xml")
     // Robolectric reads the app's real strings, fonts and drawables in the Compose UI tests.
     testOptions { unitTests.isIncludeAndroidResources = true }
     buildFeatures {

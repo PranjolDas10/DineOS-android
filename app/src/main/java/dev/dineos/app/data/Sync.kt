@@ -10,6 +10,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import retrofit2.Response
@@ -23,20 +24,32 @@ import javax.inject.Singleton
  * One worker drains all of them, so there is one retry policy and one place to read it. */
 @Singleton
 class SyncScheduler @Inject constructor(private val work: WorkManager) {
-    /** Hands the queues to WorkManager, which runs them when there is a network, retries with
-     * backoff, and survives the app being closed or the phone restarting. */
-    fun request() {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
-            .build()
-        // Append, not KEEP: a sync reads its queue once when it starts, so an op made while one
-        // is running would never be sent if KEEP dropped the new request. A burst of taps chains
-        // a few runs instead, which costs nothing: every push is idempotent and holds a lock, so
-        // the extra runs find empty queues and just re-pull.
-        work.enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    /** Hands [queues] to WorkManager, which runs them when there is a network, retries with
+     * backoff, and survives the app being closed or the phone restarting. A write names the
+     * queues it touched, so a shelf count sends and re-reads the stock and nothing else; no
+     * names means all of them. */
+    fun request(vararg queues: Queue) {
+        // One chain per queue: a run that keeps failing (a 5xx on a count) holds back its own
+        // chain only, never a tick or an edit queued behind it on another.
+        for (queue in queues.ifEmpty { Queue.entries.toTypedArray() }) {
+            val request = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setInputData(workDataOf(QUEUES to arrayOf(queue.name)))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+                .build()
+            // Append, not KEEP: a sync reads its queue once when it starts, so an op made while one
+            // is running would never be sent if KEEP dropped the new request. A burst of taps chains
+            // a few runs instead, which costs nothing: every push is idempotent and holds a lock, so
+            // the extra runs find empty queues and just re-pull.
+            work.enqueueUniqueWork("sync-${queue.name}", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
     }
 }
+
+/** What [SyncWorker] can drain. Each is one repository's push-then-pull. */
+enum class Queue { Checklist, Edits, Stock }
+
+private const val QUEUES = "queues"
 
 /** The statuses that mean the server will never take this op, whatever the phone does: 403 (the
  * role no longer allows it), 404 (what it touches is gone), 409 and 422 (it can't be stored).
@@ -90,9 +103,11 @@ class SyncWorker @AssistedInject constructor(
     // All run every time: a stuck checklist must not hold back a count, or the other way round.
     // Edits go before the stock pull, so a new par level comes back with the levels.
     override suspend fun doWork(): Result {
-        val checks = checklist.sync()
-        val changed = edits.sync()
-        val counts = stock.sync()
+        // Only what the write touched. A request saved before this named its queues has none: all.
+        val wanted = inputData.getStringArray(QUEUES)?.mapNotNull { runCatching { Queue.valueOf(it) }.getOrNull() }?.toSet()?.takeIf { it.isNotEmpty() } ?: Queue.entries.toSet()
+        val checks = Queue.Checklist !in wanted || checklist.sync()
+        val changed = Queue.Edits !in wanted || edits.sync()
+        val counts = Queue.Stock !in wanted || stock.sync()
         return if (checks && changed && counts) Result.success() else Result.retry()
     }
 }
