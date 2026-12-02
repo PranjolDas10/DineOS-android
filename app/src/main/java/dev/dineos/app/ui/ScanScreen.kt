@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.api.model.ReceiptOut
 import dev.dineos.app.R
+import dev.dineos.app.data.UploadFailure
 import dev.dineos.app.ui.theme.LocalTokens
 import dev.dineos.app.ui.theme.Motion
 import dev.dineos.app.ui.theme.reducedMotion
@@ -272,6 +273,9 @@ private fun UploadStatus(ui: ReceiptsUi, modifier: Modifier = Modifier) {
     val tokens = LocalTokens.current
     if (ui.offline) {
         Status(lucide(R.drawable.lucide_cloud_off), pluralStringResource(R.plurals.scan_waiting_offline, ui.uploading, ui.uploading), tokens.warn, modifier, maxLines = 1)
+    } else if (ui.failure != null) {
+        // Online, yet the photo didn't go: say why, so the retry doesn't look like a hang.
+        Status(lucide(R.drawable.lucide_cloud_off), uploadFailureText(ui.failure), tokens.warn, modifier, maxLines = 2)
     } else {
         Status(lucide(R.drawable.lucide_refresh_cw), pluralStringResource(R.plurals.scan_uploading, ui.uploading, ui.uploading), tokens.fgMuted, modifier, maxLines = 1)
     }
@@ -340,12 +344,22 @@ private fun OnPhoneRow(ui: ReceiptsUi) {
     val tokens = LocalTokens.current
     ListRow(
         title = pluralStringResource(R.plurals.scan_uploading, ui.uploading, ui.uploading),
-        subtitle = stringResource(R.string.receipt_on_phone),
+        // Why the last try failed, when it did: a retry that says nothing looks like a hang.
+        subtitle = ui.failure?.let { uploadFailureText(it) } ?: stringResource(R.string.receipt_on_phone),
         onClick = null,
     ) {
         if (ui.offline) Status(lucide(R.drawable.lucide_cloud_off), stringResource(R.string.receipt_status_waiting), tokens.warn, maxLines = 1)
         else Status(lucide(R.drawable.lucide_loader_circle), stringResource(R.string.receipt_status_sending), tokens.fgMuted, maxLines = 1)
     }
+}
+
+@Composable
+private fun uploadFailureText(failure: UploadFailure): String = when (failure.kind) {
+    UploadFailure.Kind.Unreachable -> stringResource(R.string.upload_failed_unreachable)
+    UploadFailure.Kind.Timeout -> stringResource(R.string.upload_failed_timeout)
+    UploadFailure.Kind.Storage -> stringResource(R.string.upload_failed_storage, failure.code ?: 0)
+    UploadFailure.Kind.Server -> stringResource(R.string.upload_failed_server, failure.code ?: 0)
+    UploadFailure.Kind.Other -> stringResource(R.string.upload_failed_other)
 }
 
 @Composable

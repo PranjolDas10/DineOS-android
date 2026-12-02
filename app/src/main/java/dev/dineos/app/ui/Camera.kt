@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ZoomState
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.dineos.app.R
@@ -82,13 +84,30 @@ class CameraState internal constructor(
     var busy by mutableStateOf(false)
         private set
 
+    /** The camera is open and on this screen. CameraX binds on its own thread after the permission
+     * is granted, so for a moment [live] is true and a capture would throw "Camera not
+     * initialized". The shutter waits for this. */
+    var bound by mutableStateOf(false)
+        internal set
+
     /** Takes a photo into the cache. [onSaved] owns the file afterwards. The shutter stays off
      * until the capture is on disk, or, with [holdUntilDone], until the caller says the photo is
      * safely queued ([done]): a second tap in that gap is what made duplicate receipts. */
     fun take(holdUntilDone: Boolean = false, onSaved: (File) -> Unit, onError: () -> Unit) {
-        if (busy) return
+        if (busy || !bound) return
         busy = true
         val file = File(context.cacheDir, "capture-${System.nanoTime()}.jpg")
+        try {
+            capture(file, holdUntilDone, onSaved, onError)
+        } catch (_: IllegalStateException) {
+            // Unbound between the check and the call (the screen was left): same as a failed capture.
+            busy = false
+            file.delete()
+            onError()
+        }
+    }
+
+    private fun capture(file: File, holdUntilDone: Boolean, onSaved: (File) -> Unit, onError: () -> Unit) {
         controller.takePicture(
             ImageCapture.OutputFileOptions.Builder(file).build(),
             ContextCompat.getMainExecutor(context),
@@ -151,8 +170,17 @@ fun rememberCamera(): CameraState {
     // Bound to this screen's lifecycle, so the camera is released as soon as the screen is left.
     val live = camera.live
     DisposableEffect(owner, live) {
-        if (live) camera.controller.bindToLifecycle(owner)
-        onDispose { camera.controller.unbind() }
+        // The zoom state only has a value once CameraX has attached the camera: that is "ready".
+        val attached = Observer<ZoomState?> { camera.bound = it != null }
+        if (live) {
+            camera.controller.bindToLifecycle(owner)
+            camera.controller.zoomState.observe(owner, attached)
+        }
+        onDispose {
+            camera.controller.zoomState.removeObserver(attached)
+            camera.bound = false
+            camera.controller.unbind()
+        }
     }
     return camera
 }
@@ -174,7 +202,7 @@ fun CameraFinder(camera: CameraState, modifier: Modifier = Modifier, invoices: B
 @Composable
 fun Shutter(camera: CameraState, onClick: () -> Unit, invoices: Boolean = true) {
     val label = stringResource(if (invoices) R.string.scan_shutter else R.string.capture_shutter)
-    val enabled = camera.live && !camera.busy
+    val enabled = camera.live && camera.bound && !camera.busy
     Box(
         Modifier
             .size(80.dp)

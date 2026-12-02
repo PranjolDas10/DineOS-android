@@ -102,7 +102,7 @@ class ScheduleRepositoryTest {
     private fun shift(id: Long, staff: UUID, start: String, end: String, note: String? = null, role: String? = null) =
         ShiftOut(id = UUID(9, id), staffId = staff, startsAt = start, endsAt = end, hourlyRateCents = 1500, note = note, role = role, version = 1)
 
-    private fun staff(id: UUID, name: String) = StaffOut(id, name, 1500, true, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
+    private fun staff(id: UUID, name: String, userId: UUID? = null) = StaffOut(id, name, 1500, true, userId, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
 
     private fun repository(zone: String = "UTC") = ScheduleRepository(api, AccountRepository(auth, mockk(relaxed = true) { every { account } returns flowOf(null) }), dao, Clock.fixed(Instant.parse("2026-11-29T12:00:00Z"), ZoneId.of(zone)))
 

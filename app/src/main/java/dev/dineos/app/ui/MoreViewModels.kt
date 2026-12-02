@@ -1,17 +1,25 @@
 package dev.dineos.app.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.dineos.api.model.DishCost
 import dev.dineos.api.model.MenuItemOut
+import dev.dineos.api.model.RestaurantOut
 import dev.dineos.api.model.WasteOut
+import dev.dineos.app.R
 import dev.dineos.app.data.Account
 import dev.dineos.app.data.AccountRepository
 import dev.dineos.app.data.AppPrefs
 import dev.dineos.app.data.MoreRepository
 import dev.dineos.app.data.Queues
 import dev.dineos.app.data.RefusedOp
+import dev.dineos.app.data.RestaurantRepository
+import dev.dineos.app.data.RestaurantSaved
 import dev.dineos.app.data.RestaurantSwitcher
 import dev.dineos.app.data.Role
 import dev.dineos.app.data.ScheduleRepository
@@ -109,7 +117,7 @@ fun weekDays(monday: LocalDate, shifts: List<WeekShift>, zone: ZoneId): List<Day
     return (0L..6L).map { monday.plusDays(it).let { d -> DayShifts(d, byDay[d].orEmpty()) } }
 }
 
-data class WeekUi(val monday: LocalDate, val zone: ZoneId, val today: LocalDate, val shifts: Load<List<WeekShift>> = Load.Loading)
+data class WeekUi(val monday: LocalDate, val zone: ZoneId, val today: LocalDate, val shifts: Load<List<WeekShift>> = Load.Loading, val onlyMine: Boolean = false)
 
 @HiltViewModel
 class ReferenceViewModel @Inject constructor(
@@ -128,6 +136,7 @@ class ReferenceViewModel @Inject constructor(
 
     private val monday = MutableStateFlow<LocalDate?>(null)
     private val week = MutableStateFlow<Load<List<WeekShift>>>(Load.Loading)
+    private val onlyMine = MutableStateFlow(false)
     private var weekJob: Job? = null
     private var zone: ZoneId = clock.zone
 
@@ -152,8 +161,8 @@ class ReferenceViewModel @Inject constructor(
         _dish.value = null
     }
 
-    val weekUi: StateFlow<WeekUi?> = combine(monday, week) { m, w ->
-        m?.let { WeekUi(it, zone, LocalDate.now(clock.withZone(zone)), w) }
+    val weekUi: StateFlow<WeekUi?> = combine(monday, week, onlyMine) { m, w, mine ->
+        m?.let { WeekUi(it, zone, LocalDate.now(clock.withZone(zone)), w, mine) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Opens the schedule on this week, in the restaurant's zone (the phone's if it isn't known). */
@@ -164,6 +173,10 @@ class ReferenceViewModel @Inject constructor(
             if (monday.value == null) monday.value = mondayOf(LocalDate.now(clock.withZone(zone)))
             loadWeek()
         }
+    }
+
+    fun setOnlyMine(on: Boolean) {
+        onlyMine.value = on
     }
 
     fun shiftWeek(weeks: Long) {
@@ -185,7 +198,7 @@ class ReferenceViewModel @Inject constructor(
     fun reset() {
         menu.reset(); waste.reset()
         dishJob?.cancel(); _dish.value = null
-        weekJob?.cancel(); monday.value = null; week.value = Load.Loading
+        weekJob?.cancel(); monday.value = null; week.value = Load.Loading; onlyMine.value = false
     }
 }
 
@@ -276,5 +289,79 @@ class MoreViewModel @Inject constructor(
 
     fun noteShown() {
         local.update { it.copy(unsent = null, note = null) }
+    }
+}
+
+// ---- Settings: the restaurant's name, time zone and currency ----
+
+/** What is wrong with the form, if anything, before it is sent. The server checks the same
+ * things; this only saves a round trip and says it in the form's words. */
+@StringRes
+fun restaurantProblem(name: String, timezone: String, currency: String): Int? = when {
+    name.isBlank() || name.trim().length > 100 -> R.string.restaurant_bad_name
+    runCatching { ZoneId.of(timezone.trim()) }.isFailure || !timezone.trim().contains('/') && timezone.trim() != "UTC" -> R.string.restaurant_bad_timezone
+    !Regex("[A-Za-z]{3}").matches(currency.trim()) -> R.string.restaurant_bad_currency
+    else -> null
+}
+
+@HiltViewModel
+class RestaurantSettingsViewModel @Inject constructor(private val repository: RestaurantRepository) : ViewModel() {
+    var loaded by mutableStateOf<Load<RestaurantOut>>(Load.Loading)
+        private set
+    var name by mutableStateOf("")
+    var timezone by mutableStateOf("")
+    var currency by mutableStateOf("")
+    var busy by mutableStateOf(false)
+        private set
+
+    /** What the last save came to, a words-for-it resource, or null. */
+    @get:StringRes
+    var note by mutableStateOf<Int?>(null)
+        private set
+    var saved by mutableStateOf(false)
+        private set
+
+    val problem get() = restaurantProblem(name, timezone, currency)
+    private val server get() = (loaded as? Load.Ready)?.value
+
+    /** Nothing to save until a field differs from what the server has. */
+    val changed get() = server?.let { name.trim() != it.name || timezone.trim() != it.timezone || currency.trim().uppercase() != it.currency } == true
+    val canSave get() = !busy && changed && problem == null
+
+    fun load() {
+        loaded = Load.Loading
+        viewModelScope.launch {
+            val restaurant = repository.load()
+            loaded = restaurant?.let { Load.Ready(it) } ?: Load.Failed
+            restaurant?.let(::fill)
+        }
+    }
+
+    private fun fill(r: RestaurantOut) {
+        name = r.name
+        timezone = r.timezone
+        currency = r.currency
+    }
+
+    fun edited() {
+        saved = false
+        note = null
+    }
+
+    fun save() {
+        val current = server ?: return
+        if (!canSave) return
+        busy = true
+        note = null
+        saved = false
+        viewModelScope.launch {
+            when (val result = repository.save(current, name, timezone, currency)) {
+                is RestaurantSaved.Done -> { loaded = Load.Ready(result.restaurant); fill(result.restaurant); saved = true }
+                RestaurantSaved.Changed -> { note = R.string.restaurant_changed; load() }
+                RestaurantSaved.Offline -> note = R.string.restaurant_offline
+                is RestaurantSaved.Rejected -> note = R.string.restaurant_rejected
+            }
+            busy = false
+        }
     }
 }

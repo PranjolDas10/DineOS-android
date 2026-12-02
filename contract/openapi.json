@@ -205,6 +205,155 @@
         }
       }
     },
+    "/v1/auth/password-reset": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Request Password Reset",
+        "description": "Email a 30-minute reset link if the account exists. Always 202 with no body, and the\nlookup, the token and the email all happen after the response, so neither the answer nor\nits timing tells whether the email has an account. Limited per IP and per address.",
+        "operationId": "request_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password-reset/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Reset Password",
+        "description": "Set a new password with the link's token. Signs out every session (all restaurants) and\nsigns in here.",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/password": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change Password",
+        "description": "Change your password. Every other session (phones too) is signed out; keep the new pair.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPair"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/auth/logout-all": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout All",
+        "description": "Sign out on every device, in every restaurant, this one included.",
+        "operationId": "logout_all",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/auth/me": {
       "get": {
         "tags": [
@@ -387,7 +536,7 @@
           "auth"
         ],
         "summary": "Create Invite",
-        "description": "The link is shown once: only its hash is stored. Valid for 7 days, works once.",
+        "description": "The link is shown once: only its hash is stored. Valid for 7 days, works once. Emailed\nafter the commit (never a link that didn't save) when email is on.",
         "operationId": "create_invite",
         "requestBody": {
           "content": {
@@ -426,6 +575,55 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/v1/auth/members/{user_id}/reset-link": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Member Reset Link",
+        "description": "A 30-minute password reset link for a member below your role whose only restaurant is\nthis one. Shown to you to pass on (and emailed to them when email is on).",
+        "operationId": "member_reset_link",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLink"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/auth/invites/{invite_id}": {
@@ -550,6 +748,141 @@
             }
           }
         }
+      }
+    },
+    "/v1/restaurant": {
+      "get": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Get Restaurant",
+        "operationId": "get_restaurant",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Update Restaurant",
+        "description": "Owner only. A time zone change moves every business day, labor day and checklist due\ntime from now on; past days keep the dates they were recorded under.",
+        "operationId": "update_restaurant",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestaurantPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/onboarding": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Onboarding",
+        "operationId": "onboarding",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Onboarding"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/onboarding/dismiss": {
+      "post": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Dismiss",
+        "description": "Hide the first-run checklist for everyone in this restaurant. Idempotent.",
+        "operationId": "dismiss",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/v1/suppliers": {
@@ -2483,7 +2816,7 @@
           "receipts"
         ],
         "summary": "Create Receipt",
-        "description": "Step 2: after the upload succeeds, register it. Parsing starts in the background.",
+        "description": "Step 2: after the upload succeeds, register it. Parsing starts in the background.\nLimited per person (ratelimit.RECEIPT_USER) and per restaurant per month (429 when the\nmonth's scans are used up; Retry-After says when they start again).",
         "operationId": "create_receipt",
         "security": [
           {
@@ -4485,7 +4818,7 @@
           "ledger"
         ],
         "summary": "Set Fee",
-        "description": "Applies to orders posted from now on; past postings keep the fee they were posted with.",
+        "description": "Also reposts this channel's past sales at the new fee, in the background (reversal +\nnew posting per sale; food cost stays what it was when sold). Saving the same values\nagain changes nothing and queues nothing.",
         "operationId": "set_fee",
         "security": [
           {
@@ -6925,6 +7258,10 @@
           "url": {
             "type": "string",
             "title": "Url"
+          },
+          "emailed": {
+            "type": "boolean",
+            "title": "Emailed"
           }
         },
         "type": "object",
@@ -6935,7 +7272,8 @@
           "expires_at",
           "created_at",
           "token",
-          "url"
+          "url",
+          "emailed"
         ],
         "title": "InviteCreated"
       },
@@ -6945,7 +7283,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           },
           "role": {
@@ -7310,7 +7648,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           },
           "password": {
@@ -7975,6 +8313,57 @@
         ],
         "title": "MovementsIn"
       },
+      "Onboarding": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "dismissed": {
+            "type": "boolean",
+            "title": "Dismissed"
+          },
+          "channels_missing_fee": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels Missing Fee"
+          },
+          "unmatched_items": {
+            "type": "integer",
+            "title": "Unmatched Items"
+          },
+          "costed_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costed Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "done",
+          "dismissed",
+          "channels_missing_fee",
+          "unmatched_items",
+          "costed_share"
+        ],
+        "title": "Onboarding"
+      },
       "OrderDetail": {
         "properties": {
           "id": {
@@ -8613,6 +9002,28 @@
         ],
         "title": "Page[WasteOut]"
       },
+      "PasswordChangeIn": {
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChangeIn"
+      },
       "PhotoIn": {
         "properties": {
           "object_key": {
@@ -8798,6 +9209,13 @@
       },
       "ProfitReport": {
         "properties": {
+          "channels_missing_fee": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels Missing Fee"
+          },
           "labor_cents": {
             "type": "integer",
             "title": "Labor Cents"
@@ -8834,6 +9252,7 @@
         },
         "type": "object",
         "required": [
+          "channels_missing_fee",
           "labor_cents",
           "waste_cents",
           "sales_with_unknown_food_cost",
@@ -9527,6 +9946,138 @@
         ],
         "title": "RefreshIn"
       },
+      "ResetIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "ResetIn"
+      },
+      "ResetLink": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "emailed": {
+            "type": "boolean",
+            "title": "Emailed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at",
+          "emailed"
+        ],
+        "title": "ResetLink"
+      },
+      "ResetRequestIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "ResetRequestIn"
+      },
+      "RestaurantOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "timezone",
+          "currency",
+          "version"
+        ],
+        "title": "RestaurantOut"
+      },
+      "RestaurantPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "title": "RestaurantPatch"
+      },
       "RoleIn": {
         "properties": {
           "role": {
@@ -9891,7 +10442,7 @@
             "type": "string",
             "maxLength": 254,
             "minLength": 3,
-            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "pattern": "^[^@\\s<>,;:\"]+@[^@\\s<>,;:\"]+$",
             "title": "Email"
           },
           "password": {
@@ -9899,6 +10450,18 @@
             "maxLength": 1024,
             "minLength": 1,
             "title": "Password"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
           }
         },
         "type": "object",
@@ -9934,6 +10497,18 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Hourly Rate Cents"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
           }
         },
         "type": "object",
@@ -9962,6 +10537,18 @@
             "type": "boolean",
             "title": "Active"
           },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -9983,6 +10570,7 @@
           "name",
           "hourly_rate_cents",
           "active",
+          "user_id",
           "version",
           "created_at",
           "updated_at"
@@ -10026,10 +10614,49 @@
               }
             ],
             "title": "Active"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
           }
         },
         "type": "object",
         "title": "StaffUpdate"
+      },
+      "Step": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "basics",
+              "sales",
+              "menu",
+              "costed",
+              "receipts",
+              "team",
+              "count"
+            ],
+            "title": "Key"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "done"
+        ],
+        "title": "Step"
       },
       "StockLevelOut": {
         "properties": {

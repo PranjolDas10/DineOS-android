@@ -30,6 +30,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -130,8 +132,18 @@ fun ScheduleScreen(vm: ReferenceViewModel, onBack: () -> Unit) {
                 }
                 HorizontalDivider()
             }
+            val ready = (week.shifts as? Load.Ready)?.value
+            // Offered when this week has a shift of mine, or the filter is already on (so it can be turned off).
+            if (week.onlyMine || ready?.any { it.mine } == true) item(key = "mine") {
+                FilterChip(
+                    selected = week.onlyMine,
+                    onClick = { vm.setOnlyMine(!week.onlyMine) },
+                    label = { Text(stringResource(R.string.schedule_only_mine)) },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 48.dp),
+                )
+            }
             when (val shifts = week.shifts) {
-                is Load.Ready -> for (d in weekDays(week.monday, shifts.value, week.zone)) {
+                is Load.Ready -> for (d in weekDays(week.monday, if (week.onlyMine) shifts.value.filter { it.mine } else shifts.value, week.zone)) {
                     item(key = "day-${d.day}") { DayHeader(d.day, d.day == week.today) }
                     if (d.shifts.isEmpty()) item(key = "none-${d.day}") {
                         Text(stringResource(R.string.schedule_none), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
@@ -161,7 +173,11 @@ private fun DayHeader(day: LocalDate, today: Boolean) {
 private fun ShiftRow(shift: WeekShift, zone: ZoneId) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(shift.name.ifEmpty { stringResource(R.string.shift_unknown) }, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                shift.name.ifEmpty { stringResource(R.string.shift_unknown) } + if (shift.mine) " · " + stringResource(R.string.shift_you) else "",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (shift.mine) FontWeight.SemiBold else null,
+            )
             shift.role?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             shift.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -192,7 +208,12 @@ fun RecipesScreen(vm: ReferenceViewModel, onBack: () -> Unit, onOpen: (String) -
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(item.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        item.category?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     Text(money(item.priceCents.toLong()), style = MaterialTheme.typography.titleMedium)
                     Icon(painterResource(R.drawable.lucide_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

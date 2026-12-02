@@ -27,6 +27,8 @@ import dev.dineos.api.model.ReceiptDetail
 import dev.dineos.api.model.ReceiptOut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,6 +47,9 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -88,6 +93,28 @@ interface UploadDao {
 val AddUploads = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `pending_uploads` (`id` TEXT NOT NULL, `objectKey` TEXT, PRIMARY KEY(`id`))")
+    }
+}
+
+/** Why a photo didn't go, in the few kinds a person can act on (check the Wi-Fi, tell whoever
+ * runs the server); [code] is the HTTP status when there was one. */
+data class UploadFailure(val kind: Kind, val code: Int? = null) {
+    enum class Kind { Unreachable, Timeout, Storage, Server, Other }
+
+    companion object {
+        /** [send] throws IOException("storage HTTP 403") when the storage refuses the PUT and
+         * IOException("HTTP 500") when the API refuses the create; the rest are network errors. */
+        fun of(e: IOException): UploadFailure {
+            val message = e.message.orEmpty()
+            val code = Regex("""HTTP (\d{3})""").find(message)?.groupValues?.get(1)?.toInt()
+            return when {
+                e is SocketTimeoutException -> UploadFailure(Kind.Timeout)
+                e is UnknownHostException || e is ConnectException -> UploadFailure(Kind.Unreachable)
+                code != null && message.startsWith("storage") -> UploadFailure(Kind.Storage, code)
+                code != null -> UploadFailure(Kind.Server, code)
+                else -> UploadFailure(Kind.Other)
+            }
+        }
     }
 }
 
@@ -144,6 +171,13 @@ class ReceiptsRepository @Inject constructor(
 
     val pending: Flow<List<PendingUpload>> = dao.all()
 
+    private val _lastFailure = MutableStateFlow<UploadFailure?>(null)
+
+    /** Why the last send of the queued photos failed, so "Sending 1 photo" never retries in
+     * silence. Null while nothing has failed since the queue last emptied. In memory only: a
+     * restarted app retries at once and learns the reason again. */
+    val lastFailure: StateFlow<UploadFailure?> = _lastFailure
+
     fun photo(id: String) = File(photos, "$id.jpg")
 
     suspend fun queued(): Int = dao.list().size
@@ -181,16 +215,21 @@ class ReceiptsRepository @Inject constructor(
      * stuck photo doesn't hold back the ones behind it. Safe to repeat at any step. */
     suspend fun upload(): Boolean = lock.withLock {
         var all = true
+        var failure: UploadFailure? = null
         for (upload in dao.list()) {
             all = try {
                 send(upload)
                 all
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                failure = UploadFailure.of(e)
                 false
             } catch (_: SerializationException) {
+                failure = UploadFailure(UploadFailure.Kind.Other)
                 false
             }
         }
+        // The last try's reason stays while the photos are retried, and goes when they are sent.
+        _lastFailure.value = failure
         all
     }
 

@@ -9,6 +9,15 @@
     <string name="login_wrong">That email and password don\'t match an account.</string>
     <string name="login_slow_down">Too many tries. Wait a minute, then try again.</string>
     <string name="login_failed">The server couldn\'t sign you in. Try again.</string>
+    <string name="reset_link">Forgot password?</string>
+    <string name="reset_title">Reset your password</string>
+    <string name="reset_body">Enter your email and we\'ll send a link to choose a new password. It opens in the browser.</string>
+    <string name="reset_send">Send link</string>
+    <string name="reset_busy">Sending…</string>
+    <string name="reset_done">Done</string>
+    <string name="reset_sent">If there\'s an account for that address, a link is on its way. It works for 30 minutes.</string>
+    <string name="reset_bad_email">That doesn\'t look like an email address.</string>
+    <string name="reset_failed">The server couldn\'t send it. Try again in a minute.</string>
     <string name="login_offline">Can\'t reach the server. Check the connection and try again.</string>
 
     <string name="today_title">Today</string>
@@ -29,6 +38,8 @@
     <string name="today_shifts_empty">No shifts scheduled today.</string>
     <string name="shift_range">%1$s – %2$s</string>
     <string name="shift_unknown">Unassigned</string>
+    <string name="shift_you">You</string>
+    <string name="schedule_only_mine">Only my shifts</string>
     <string name="run_progress">%1$d / %2$d</string>
     <string name="run_due">Due by %1$s</string>
     <string name="run_overdue">Was due at %1$s</string>
@@ -90,6 +101,11 @@
     <string name="receipts_empty">No receipts yet. Photos you scan show up here while they\'re read.</string>
     <string name="receipt_unnamed">Receipt</string>
     <string name="receipt_on_phone">On this phone</string>
+    <string name="upload_failed_unreachable">Last try: couldn\'t connect. Retrying.</string>
+    <string name="upload_failed_timeout">Last try: timed out. Retrying.</string>
+    <string name="upload_failed_storage">Last try: photo storage refused it (HTTP %d). Retrying.</string>
+    <string name="upload_failed_server">Last try: the server answered HTTP %d. Retrying.</string>
+    <string name="upload_failed_other">Last try failed. Retrying.</string>
     <string name="receipt_status_waiting">Waiting for signal</string>
     <string name="receipt_status_sending">Sending…</string>
     <string name="receipt_status_reading">Reading…</string>
@@ -368,6 +384,22 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_account">Account</string>
+    <string name="settings_restaurant">Restaurant</string>
+    <string name="restaurant_name">Name</string>
+    <string name="restaurant_timezone">Time zone</string>
+    <string name="restaurant_timezone_hint">Like America/Toronto. Days, shifts and checklist times follow it.</string>
+    <string name="restaurant_currency">Currency</string>
+    <string name="restaurant_currency_hint">Three letters, like CAD</string>
+    <string name="restaurant_save">Save</string>
+    <string name="restaurant_saving">Saving…</string>
+    <string name="restaurant_saved">Saved.</string>
+    <string name="restaurant_load_failed">Couldn\'t load the restaurant\'s details.</string>
+    <string name="restaurant_bad_name">Enter a name, up to 100 letters.</string>
+    <string name="restaurant_bad_timezone">That isn\'t a time zone. Use a name like America/Toronto.</string>
+    <string name="restaurant_bad_currency">Use three letters, like CAD.</string>
+    <string name="restaurant_offline">Can\'t reach the server. Nothing was changed.</string>
+    <string name="restaurant_rejected">The server didn\'t accept that change. Nothing was changed.</string>
+    <string name="restaurant_changed">Someone saved this restaurant first. The latest version is loaded; make your change again.</string>
 
     <string name="menu_sign_out">Sign out</string>
     <string name="stay_signed_in">Stay signed in</string>
