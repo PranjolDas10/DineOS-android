@@ -134,12 +134,20 @@ fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             RestaurantHeader(ui.account, busy = ui.switching, onClick = { switching = true })
-            for (entry in moreEntries(ui.role)) {
-                val (icon, title) = entryLook(entry)
-                MoreRow(icon, stringResource(title), onClick = { onOpen(entry) }) {
-                    if (entry == MoreEntry.Sync) {
-                        val (syncIcon, text, color) = syncStatus(ui.sync)
-                        Status(syncIcon, text, color, maxLines = 1)
+            for ((section, entries) in moreEntries(ui.role).groupBy { it.section }) {
+                Text(
+                    stringResource(sectionTitle(section)),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
+                )
+                for (entry in entries) {
+                    val (icon, title) = entryLook(entry)
+                    MoreRow(icon, stringResource(title), onClick = { onOpen(entry) }) {
+                        if (entry == MoreEntry.Sync) {
+                            val (syncIcon, text, color) = syncStatus(ui.sync)
+                            Status(syncIcon, text, color, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -152,8 +160,15 @@ fun MoreScreen(vm: MoreViewModel, onOpen: (MoreEntry) -> Unit) {
     }
 }
 
+private fun sectionTitle(section: MoreSection) = when (section) {
+    MoreSection.People -> R.string.more_section_people
+    MoreSection.Kitchen -> R.string.more_section_kitchen
+    MoreSection.App -> R.string.more_section_app
+}
+
 private fun entryLook(entry: MoreEntry): Pair<Int, Int> = when (entry) {
     MoreEntry.Schedule -> R.drawable.lucide_calendar_days to R.string.more_schedule
+    MoreEntry.Customers -> R.drawable.lucide_users to R.string.more_customers
     MoreEntry.Recipes -> R.drawable.lucide_book_open to R.string.more_recipes
     MoreEntry.PurchaseOrders -> R.drawable.lucide_shopping_cart to R.string.more_purchase_orders
     MoreEntry.Suppliers -> R.drawable.lucide_truck to R.string.more_suppliers

@@ -175,7 +175,7 @@
 
     <string name="count_filter_all">All</string>
     <string name="count_filter_reorder">Low &amp; out</string>
-    <string name="count_filter_uncounted">Not counted</string>
+    <string name="count_filter_uncounted">Needs a count</string>
     <string name="count_empty_title">No ingredients yet</string>
     <string name="count_empty_body">Add ingredients on the dashboard, then count them here.</string>
     <string name="count_empty_offline">Can\'t reach the server. Your stock list appears after the first sync.</string>
@@ -198,7 +198,12 @@
     <string name="count_delta_first">First count</string>
     <string name="count_save">Save count</string>
     <string name="count_log_waste">Log waste</string>
-    <string name="count_log_waste_photo">Log waste with photo</string>
+    <string name="count_log_waste_photo">Log waste</string>
+    <string name="count_needs_count">Needs a count</string>
+    <string name="count_expected_estimate">Estimate %1$s: sales used more than you received. Count it to reset.</string>
+    <string name="count_matches">Matches expected</string>
+    <string name="count_matches_item">Matches expected: %1$s</string>
+    <string name="count_matched">%1$s counted, as expected</string>
     <string name="waste_title">Log waste</string>
     <string name="waste_what">Ingredient</string>
     <string name="waste_choose">Choose what was thrown away</string>
@@ -218,6 +223,9 @@
     <string name="waste_save">Log waste</string>
     <string name="capture_waste_title">Photo of the waste</string>
     <string name="capture_proof_title">Photo proof</string>
+    <string name="capture_shutter">Take photo</string>
+    <string name="capture_camera_off_body">Allow the camera to take this photo.</string>
+    <string name="capture_no_camera">This phone has no camera DineOS can use.</string>
     <string name="capture_hint">Fill the frame with it.</string>
     <string name="check_add_photo">Add photo proof for %1$s</string>
     <string name="check_photo">Photo</string>
@@ -382,6 +390,30 @@
     <string name="alerts_failed">Couldn\'t load alerts. Pull down to try again.</string>
     <string name="alerts_new">New</string>
     <string name="more_alerts">Alerts</string>
+    <string name="more_section_people">People</string>
+    <string name="more_section_kitchen">Kitchen and costs</string>
+    <string name="more_section_app">App</string>
+    <string name="more_customers">Customers</string>
+    <string name="customers_title">Customers</string>
+    <string name="customer_title">Customer</string>
+    <string name="customers_empty_title">No customers yet</string>
+    <string name="customers_empty_body">Customers show up once an order comes in with a name or phone number.</string>
+    <string name="customer_phone_ending">Phone ending %1$s</string>
+    <string name="customer_unknown">Unknown customer</string>
+    <plurals name="customer_orders">
+        <item quantity="one">%1$d order</item>
+        <item quantity="other">%1$d orders</item>
+    </plurals>
+    <string name="customer_last_order">Last order %1$s</string>
+    <string name="customer_since">Customer since %1$s</string>
+    <string name="customer_orders_figure">Orders</string>
+    <string name="customer_spend">Spent</string>
+    <string name="customer_avg_ticket">Average</string>
+    <string name="customer_channels">Where they order</string>
+    <string name="customer_dishes">What they order</string>
+    <string name="customer_dish_qty">%1$s sold</string>
+    <string name="customer_recent">Recent orders</string>
+    <string name="customer_cancelled">Cancelled</string>
 
     <!-- Record edits and the merge screen -->
     <plurals name="sync_conflicts">

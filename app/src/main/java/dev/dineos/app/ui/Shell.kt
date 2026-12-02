@@ -99,6 +99,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class DishRoute(val id: String)
 @Serializable data object PurchaseOrdersRoute
 @Serializable data object SuppliersRoute
+@Serializable data object CustomersRoute
+@Serializable data class CustomerRoute(val id: String)
 @Serializable data object WasteLogRoute
 @Serializable data object SyncRoute
 @Serializable data object SettingsRoute
@@ -109,7 +111,7 @@ import kotlinx.serialization.Serializable
 /** The screens only owners and managers are offered. */
 private val ManagerRoutes = listOf(
     OrdersRoute::class, ReceiptsRoute::class, ReviewRoute::class, ScheduleRoute::class,
-    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, EditRecordRoute::class, PurchaseOrdersRoute::class,
+    RecipesRoute::class, DishRoute::class, PriceAlertsRoute::class, CustomersRoute::class, CustomerRoute::class, EditRecordRoute::class, PurchaseOrdersRoute::class,
 )
 
 /** The five bottom-bar destinations, in the order the owner's thumb meets them. */
@@ -133,6 +135,7 @@ fun AppShell(
     alerts: AlertsViewModel,
     more: MoreViewModel,
     reference: ReferenceViewModel,
+    customers: CustomersViewModel,
     edits: EditViewModel,
     // Where a tapped notification asked to go; [onTargetHandled] clears it once we have.
     pushTarget: PushTarget? = null,
@@ -317,6 +320,7 @@ fun AppShell(
                                 MoreEntry.Recipes -> RecipesRoute
                                 MoreEntry.PurchaseOrders -> PurchaseOrdersRoute
                                 MoreEntry.Suppliers -> SuppliersRoute
+                                MoreEntry.Customers -> CustomersRoute
                                 MoreEntry.Waste -> WasteLogRoute
                                 MoreEntry.PriceAlerts -> PriceAlertsRoute
                                 MoreEntry.Alerts -> AlertsRoute
@@ -333,6 +337,8 @@ fun AppShell(
                 composable<DishRoute> { entry -> DishScreen(reference, entry.toRoute<DishRoute>().id, onBack = { nav.popBackStack() }) }
                 composable<PurchaseOrdersRoute> { PurchaseOrdersScreen(onBack = { nav.popBackStack() }) }
                 composable<SuppliersRoute> { SuppliersScreen(edits, onBack = { nav.popBackStack() }, onEdit = if (role.manages) editRecord(RecordKind.Supplier) else null) }
+                composable<CustomersRoute> { CustomersScreen(customers, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(CustomerRoute(it)) }) }
+                composable<CustomerRoute> { entry -> CustomerScreen(customers, entry.toRoute<CustomerRoute>().id, onBack = { nav.popBackStack() }) }
                 composable<WasteLogRoute> { WasteScreen(reference, onBack = { nav.popBackStack() }) }
                 composable<SyncRoute> { SyncScreen(more, onBack = { nav.popBackStack() }) }
                 composable<SettingsRoute> { SettingsScreen(more, onBack = { nav.popBackStack() }, onSignOut = today::signOut) }

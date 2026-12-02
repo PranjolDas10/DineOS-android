@@ -34,6 +34,10 @@ enum class CountUnit(val label: String, private val perBase: BigDecimal, val ste
     L("L", BigDecimal(1000), BigDecimal("0.5")),
     Each("each", BigDecimal.ONE, BigDecimal.ONE);
 
+    /** Half a kilo is right for a tub of butter and hopeless for a 25 kg sack: from 10 up the
+     * stepper moves by one. */
+    fun stepAt(now: BigDecimal): BigDecimal = if (this != Each && now >= BigDecimal.TEN) BigDecimal.ONE else step
+
     fun fromBase(base: BigDecimal): BigDecimal = base.divide(perBase, 3, RoundingMode.HALF_UP)
     fun toBase(shown: BigDecimal): BigDecimal = shown.multiply(perBase).stripTrailingZeros()
 
@@ -59,15 +63,18 @@ fun parseAmount(text: String): BigDecimal? =
 /** A stepper press: one [CountUnit.step] up or down from what's typed, never below zero. */
 fun step(text: String, unit: CountUnit, up: Boolean): String {
     val now = parseAmount(text) ?: BigDecimal.ZERO
-    return plain((if (up) now + unit.step else now - unit.step).max(BigDecimal.ZERO))
+    val by = unit.stepAt(now)
+    return plain((if (up) now + by else now - by).max(BigDecimal.ZERO))
 }
 
 enum class StockFilter { All, Reorder, Uncounted }
 
 fun StockFilter.keeps(item: StockItem) = when (this) {
     StockFilter.All -> true
+    // A negative estimate stays here: it probably is out, and hiding it would drop it from every
+    // reorder alert. It is also in "Needs a count", and its row says so.
     StockFilter.Reorder -> item.status == StockStatus.Low || item.status == StockStatus.Out
-    StockFilter.Uncounted -> item.status == StockStatus.Untracked
+    StockFilter.Uncounted -> item.status == StockStatus.Untracked || item.needsCount
 }
 
 /** Waste being logged. Kept here, not in the sheet, so it survives the trip to the camera. */
@@ -177,6 +184,13 @@ class CountViewModel @Inject constructor(
     }
 
     /** [text] in the unit the screen shows. Queued at once; the sheet closes without waiting. */
+    /** "It is as expected": records the expected amount itself, in base units, so nothing is
+     * rounded through the display unit. Leaves an open sheet alone. */
+    fun confirmExpected(ingredientId: String) {
+        val have = ui.value.item(ingredientId)?.takeIf { !it.needsCount }?.onHand ?: return
+        viewModelScope.launch { repository.count(ingredientId, have) }
+    }
+
     fun saveCount(ingredientId: String, text: String) {
         val item = ui.value.item(ingredientId) ?: return
         val amount = parseAmount(text) ?: return

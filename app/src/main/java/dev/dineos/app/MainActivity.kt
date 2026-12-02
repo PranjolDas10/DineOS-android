@@ -35,6 +35,7 @@ import dev.dineos.app.ui.ReviewViewModel
 import dev.dineos.app.ui.AppShell
 import dev.dineos.app.ui.EditViewModel
 import dev.dineos.app.ui.CountViewModel
+import dev.dineos.app.ui.CustomersViewModel
 import dev.dineos.app.ui.TodayViewModel
 import dev.dineos.app.ui.theme.DineTheme
 import kotlinx.coroutines.launch
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private val alerts: AlertsViewModel by viewModels()
     private val more: MoreViewModel by viewModels()
     private val reference: ReferenceViewModel by viewModels()
+    private val customers: CustomersViewModel by viewModels()
     private val edits: EditViewModel by viewModels()
 
     // Where a tapped notification asked to go; cleared once the shell has gone there.
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
                             receipts.clear()
                             review.close()
                             reference.reset()
+                            customers.reset()
                             orders.reset()
                             pushTarget.value = null // a tap while signed out must not steer the next person
                         }
@@ -122,11 +125,11 @@ class MainActivity : ComponentActivity() {
                             // switch is seen even if the account fetch right after it fails.
                             val now = moreUi.account?.tenantId
                             if (tenant != null && tenant != now) {
-                                receipts.clear(); review.close(); alerts.reset(); count.reset(); reference.reset(); orders.reset()
+                                receipts.clear(); review.close(); alerts.reset(); count.reset(); reference.reset(); customers.reset(); orders.reset()
                             }
                             tenant = now
                         }
-                        AppShell(today, count, orders, receipts, review, alerts, more, reference, edits, target, onTargetHandled = { pushTarget.value = null })
+                        AppShell(today, count, orders, receipts, review, alerts, more, reference, customers, edits, target, onTargetHandled = { pushTarget.value = null })
                     }
                 }
             }

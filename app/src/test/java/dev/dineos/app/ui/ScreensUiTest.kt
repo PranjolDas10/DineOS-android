@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -121,6 +122,40 @@ class ScreensUiTest {
         rule.onNodeWithText("Butter").performClick()
 
         verify { vm.openCount("ing-1") }
+    }
+
+    @Test fun `a shelf that matches is counted in one tap, with no sheet`() {
+        val item = StockItem("ing-1", "Butter", "g", BigDecimal("3500"), BigDecimal("4000"), BigDecimal("1500"), StockStatus.Ok, change = null)
+        val vm: CountViewModel = mockk(relaxed = true) {
+            every { ui } returns MutableStateFlow(CountUi(items = listOf(item), refreshing = false))
+            every { photoDropped } returns emptyFlow()
+        }
+        rule.setContent { DineTheme { CountScreen(vm, onWastePhoto = {}) } }
+
+        rule.onNodeWithContentDescription("Matches expected: Butter").performClick()
+
+        verify { vm.confirmExpected("ing-1") }
+        verify(exactly = 0) { vm.openCount(any()) }
+    }
+
+    @Test fun `negative stock says it needs a count, with no number and no matches button`() {
+        val item = StockItem("ing-2", "Mango pulp", "g", BigDecimal("-22600"), null, null, StockStatus.Out, change = null)
+        val vm: CountViewModel = mockk(relaxed = true) {
+            every { ui } returns MutableStateFlow(CountUi(items = listOf(item), refreshing = false))
+            every { photoDropped } returns emptyFlow()
+        }
+        rule.setContent { DineTheme { CountScreen(vm, onWastePhoto = {}) } }
+
+        // The badge and the detail line both say it (and the filter chip too), instead of a number.
+        assert(rule.onAllNodesWithText("Needs a count", useUnmergedTree = true).fetchSemanticsNodes().size >= 2)
+        rule.onNodeWithContentDescription("Matches expected: Mango pulp").assertDoesNotExist()
+        rule.onNodeWithText("Out").assertDoesNotExist()
+    }
+
+    @Test fun `the sync chip is silent when everything is sent`() {
+        rule.setContent { DineTheme { SyncChip(SyncState.Synced) } }
+
+        rule.onNodeWithText("Synced").assertDoesNotExist()
     }
 
     @Test fun `at a large font the sync chip keeps the count instead of ellipsizing it`() {

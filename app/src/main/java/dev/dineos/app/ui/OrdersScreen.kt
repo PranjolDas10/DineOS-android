@@ -92,7 +92,7 @@ fun money(cents: Long): String = Dollars.format(BigDecimal.valueOf(cents, 2))
 private fun placedAt(row: OrderRow, zone: ZoneId) = Time.format(Instant.ofEpochMilli(row.placedAt).atZone(zone))
 
 @Composable
-private fun channelName(channel: String): String = when (channel) {
+internal fun channelName(channel: String): String = when (channel) {
     "ubereats" -> stringResource(R.string.channel_ubereats)
     "doordash" -> stringResource(R.string.channel_doordash)
     "pickup" -> stringResource(R.string.channel_pickup)
