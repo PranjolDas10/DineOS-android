@@ -24,6 +24,7 @@ import dev.dineos.api.ReceiptsApi
 import dev.dineos.api.SchedulingApi
 import dev.dineos.app.data.AddUploads
 import dev.dineos.app.data.ConfirmApi
+import dev.dineos.app.data.EmulatorDns
 import dev.dineos.app.data.UploadDao
 import dev.dineos.app.data.AddOrders
 import dev.dineos.app.data.AddOrderItems
@@ -98,7 +99,8 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun http(): OkHttpClient = OkHttpClient()
+    fun http(): OkHttpClient =
+        OkHttpClient.Builder().dns(EmulatorDns(BuildConfig.API_URL.toHttpUrl().host)).build()
 
     /** One refresher for every authenticated client: it serializes token refreshes, and the server
      * treats a refresh token used twice as theft, so two refreshers racing would end the session. */

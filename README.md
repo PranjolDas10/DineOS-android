@@ -103,7 +103,7 @@ Needs JDK 17 and the Android SDK (platform 37). The backend runs from the DineOS
 ./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
-Demo account (after the backend seed): `demo@dineos.dev` / `demo-password-123`. On the emulator, receipt photos upload to storage on port 8333, so forward it once with `adb reverse tcp:8333 tcp:8333`. After the backend is reseeded, sign in again: the demo restaurant is new.
+Demo account (after the backend seed): `demo@dineos.dev` / `demo-password-123`. On the emulator (API at `10.0.2.2`), photo uploads to local storage on port 8333 work with no setup: the app resolves `localhost` to the dev machine for those URLs (`EmulatorDns`). A physical phone on USB still needs `adb reverse tcp:8333 tcp:8333`, and it must be run again whenever adb restarts. After the backend is reseeded, sign in again: the demo restaurant is new.
 
 CI (`.github/workflows`) regenerates the theme from `design/tokens.json` and fails on drift, then runs `testDebugUnitTest assembleDebug assembleRelease lintDebug`. The release build is minified with R8.
 
