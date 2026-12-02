@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.math.RoundingMode
 import javax.inject.Inject
 
@@ -217,16 +220,37 @@ data class ReceiptsUi(
     val receipts: List<ReceiptOut>? = null, // null until the first load
     val offline: Boolean = false,
     val refreshing: Boolean = true,
+    /** Receipts still "uploaded" long after they were sent: the server isn't getting to them. */
+    val stuck: Set<String> = emptySet(),
 ) {
     val toReview get() = receipts.orEmpty().count { it.status == "parsed" }
+    /** On the phone or being read, and not yet given up on. */
+    val reading get() = uploading + receipts.orEmpty().count { it.status == "uploaded" && it.id.toString() !in stuck }
     /** Something is still in flight: worth asking the server again soon. */
     val busy get() = uploading > 0 || receipts.orEmpty().any { it.status == "uploaded" }
 }
+
+/** How long a receipt may read before the list stops saying "Reading…" and offers a way out. A
+ * parse takes seconds; a minute and a half without one means the server is stuck or down. */
+val ReadingTimeout: Duration = Duration.ofSeconds(90)
+
+fun isStuck(receipt: ReceiptOut, now: Instant, timeout: Duration = ReadingTimeout): Boolean =
+    receipt.status == "uploaded" && runCatching { Duration.between(OffsetDateTime.parse(receipt.createdAt).toInstant(), now) > timeout }.getOrDefault(false)
+
+/** Seconds to wait before asking again while something is being read: quick at first, since a
+ * parse usually lands within seconds, then easing off (2, 3, 4.5, 6.8 ... capped at 15). Past
+ * the timeout, [WatchIdleSeconds] takes over. [step] is how many asks in a row found it busy. */
+fun pollDelayMillis(step: Int): Long = minOf(15_000.0, 2_000.0 * Math.pow(1.5, step.toDouble())).toLong()
+
+const val WatchIdleMillis = 30_000L
 
 enum class ScanNote { Queued, Unreadable, Sent }
 
 @HiltViewModel
 class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepository, private val accounts: AccountRepository) : ViewModel() {
+    /** The time, replaceable in tests. */
+    internal var now: () -> Instant = Instant::now
+
     private val receipts = MutableStateFlow<List<ReceiptOut>?>(null)
     private val offline = MutableStateFlow(false)
     private val refreshing = MutableStateFlow(true)
@@ -237,7 +261,7 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
 
     val ui: StateFlow<ReceiptsUi> =
         combine(repository.pending, receipts, offline, refreshing, accounts.account) { pending, list, off, busy, account ->
-            ReceiptsUi(pending.size, account?.roleKind.manages, list, off, busy)
+            ReceiptsUi(pending.size, account?.roleKind.manages, list, off, busy, list.orEmpty().filter { isStuck(it, now()) }.mapTo(HashSet()) { it.id.toString() })
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReceiptsUi())
 
@@ -263,14 +287,18 @@ class ReceiptsViewModel @Inject constructor(private val repository: ReceiptsRepo
      * and slowly otherwise. Also nudges the upload queue, in case WorkManager is backing off. */
     suspend fun watch() {
         var queued = repository.queued()
+        var step = 0 // asks in a row that found something still being read: the backoff
         while (true) {
             load()
-            val now = ReceiptsUi(repository.queued(), receipts = receipts.value)
-            if (now.uploading > 0) repository.requestUpload()
+            val uploading = repository.queued()
+            if (uploading > 0) repository.requestUpload()
             // Staff see no "Ready to review" later, so the end of the upload is the last they hear.
-            if (queued > 0 && now.uploading == 0 && !accounts.role().manages) _note.value = ScanNote.Sent
-            queued = now.uploading
-            delay(if (now.busy) 3_000 else 30_000)
+            if (queued > 0 && uploading == 0 && !accounts.role().manages) _note.value = ScanNote.Sent
+            queued = uploading
+            val reading = uploading > 0 || receipts.value.orEmpty().any { it.status == "uploaded" && !isStuck(it, now()) }
+            step = if (reading) step + 1 else 0
+            // Past the timeout nothing is expected soon: ask rarely, and let the owner ask.
+            delay(if (reading) pollDelayMillis(step - 1) else WatchIdleMillis)
         }
     }
 

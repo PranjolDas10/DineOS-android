@@ -44,6 +44,7 @@ import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -155,7 +156,7 @@ class LiveFeedTest {
         )
         val delays = mutableListOf<Int>()
 
-        repo.live(Today, Toronto) { delays += it; 3_000L }.test {
+        repo.live(Today, Toronto, delayFor = { delays += it; 3_000L }).test {
             assertEquals(LiveState.Connecting, awaitItem())
             assertEquals(LiveState.Live, awaitItem())
             assertEquals(LiveState.Reconnecting, awaitItem())
@@ -173,7 +174,7 @@ class LiveFeedTest {
     fun `a clean close from the server, at the end of the token, reconnects too`() = runTest {
         val (repo, stream) = fresh({ emit(StreamEvent.Open) }, { emit(StreamEvent.Open) })
 
-        repo.live(Today, Toronto) { 1_000L }.test {
+        repo.live(Today, Toronto, delayFor = { 1_000L }).test {
             assertEquals(LiveState.Connecting, awaitItem())
             assertEquals(LiveState.Live, awaitItem())
             assertEquals(LiveState.Reconnecting, awaitItem())
@@ -193,7 +194,7 @@ class LiveFeedTest {
         )
         val failures = mutableListOf<Int>()
 
-        repo.live(Today, Toronto) { failures += it; 1L }.test {
+        repo.live(Today, Toronto, delayFor = { failures += it; 1L }).test {
             // Connecting, Reconnecting x2, Live, Reconnecting, Reconnecting: then it waits on the fifth connect.
             val states = (1..6).map { awaitItem() }
             assertEquals(
@@ -313,7 +314,7 @@ private class Ticking(var now: Instant) : Clock() {
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveOrdersViewModelTest {
     private val repository = mockk<OrdersRepository>()
-    private val account = MutableStateFlow<Account?>(null)
+    private val account = MutableStateFlow<Account?>(Account("t", "Spice Route Kitchen", "owner", "America/Toronto"))
     private val accounts = mockk<AccountRepository>().also { every { it.account } returns account }
     private val clock = Ticking(Instant.parse("2026-11-29T18:00:00Z"))
     private val connected = mutableListOf<LocalDate>()
@@ -325,7 +326,7 @@ class LiveOrdersViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { repository.day(any()) } returns flowOf(emptyList())
         coEvery { repository.load(any(), any()) } returns true
-        every { repository.live(any(), any(), any()) } answers {
+        every { repository.live(any(), any(), any(), any()) } answers {
             connected += firstArg<LocalDate>()
             flow {
                 open = true
@@ -359,6 +360,26 @@ class LiveOrdersViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
         assertEquals(listOf(Today), connected)
+    }
+
+    @Test
+    fun `arriving on today loads through the stream's own pull, so the day is asked for once`() = runTest {
+        every { repository.live(any(), any(), any(), any()) } answers {
+            val onPull = arg<(Boolean) -> Unit>(3)
+            flow {
+                emit(LiveState.Live)
+                onPull(true) // what the repository does after every connection opens
+                awaitCancellation()
+            }
+        }
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
+        vm.ui.test {
+            awaitItem()
+            vm.resume()
+            assertFalse(expectMostRecentItem().refreshing) // loaded, by the stream
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 0) { repository.load(any(), any()) }
     }
 
     @Test

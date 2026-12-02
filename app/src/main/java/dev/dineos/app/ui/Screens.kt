@@ -45,7 +45,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,7 +64,9 @@ import dev.dineos.app.push.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
@@ -300,6 +304,24 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
     LaunchedEffect(Unit) { vm.refresh() }
     val snackbar = remember { SnackbarHostState() }
     PhotoDroppedNote(vm.photoDropped, snackbar)
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val ticked = stringResource(R.string.tick_done)
+    val undo = stringResource(R.string.undo)
+    // A tick records a food-safety fact, so a slip must be one tap to take back: the snackbar
+    // stays up for the full duration, replaced (not queued) by the next tick.
+    val onToggle = { row: ItemRow ->
+        vm.toggle(row)
+        haptics.confirm()
+        if (!row.checked) scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(ticked.format(row.label), undo, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                vm.setChecked(row, false)
+                haptics.confirm()
+            }
+        }
+        Unit
+    }
     val context = LocalContext.current
     var askAlerts by remember { mutableStateOf(Notifications.shouldAsk(context)) }
     // Granted or refused, the question is answered: both close the prompt for good.
@@ -340,7 +362,7 @@ fun TodayScreen(vm: TodayViewModel, onProve: (ItemRow) -> Unit, onLowStock: () -
                 }
                 for (run in ui.runs) {
                     item(key = run.id) { RunHeader(run) }
-                    items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { vm.toggle(row) }, onProve = { onProve(row) }) }
+                    items(run.items, key = { "${it.runId} ${it.itemId}" }) { row -> ItemLine(row, onToggle = { onToggle(row) }, onProve = { onProve(row) }) }
                 }
                 shiftsSection(ui.shifts, loaded = !ui.refreshing && ui.shiftsKnown)
             }
@@ -386,19 +408,21 @@ private fun checkedLine(row: ItemRow): String? {
     }
 }
 
-/** The line is the target (wet hands, one thumb): 64dp tall, edge to edge, with a 56dp camera
- * button at the end for photo proof, which also checks the item off. */
+/** The circle is the target (wet hands, one thumb): a 56dp square at the start of a 64dp line, so
+ * a thumb landing on the words does nothing. The 56dp camera button at the end takes photo
+ * proof, which also checks the item off. */
 @Composable
 private fun ItemLine(row: ItemRow, onToggle: () -> Unit, onProve: () -> Unit) {
     val tokens = LocalTokens.current
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
+        Box(
             Modifier
-                .weight(1f)
-                .heightIn(min = 64.dp)
+                .padding(start = 12.dp)
+                .size(56.dp)
+                .clip(CircleShape)
                 .toggleable(value = row.checked, role = Role.Checkbox, onValueChange = { onToggle() })
-                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .semantics { contentDescription = row.label },
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 // The empty circle is outlined in the muted text color: a control's edge needs 3:1
@@ -410,7 +434,8 @@ private fun ItemLine(row: ItemRow, onToggle: () -> Unit, onProve: () -> Unit) {
             ) {
                 if (row.checked) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.width(16.dp))
+        }
+        Row(Modifier.weight(1f).padding(start = 4.dp, top = 12.dp, bottom = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     row.label,

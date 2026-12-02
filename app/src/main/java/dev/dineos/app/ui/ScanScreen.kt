@@ -5,7 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,17 +40,27 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -64,14 +79,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dineos.api.model.ReceiptOut
 import dev.dineos.app.R
 import dev.dineos.app.ui.theme.LocalTokens
+import dev.dineos.app.ui.theme.Motion
+import dev.dineos.app.ui.theme.reducedMotion
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+private val ScannedAt = DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
 private val ReceiptDay = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 
 @Composable
@@ -95,11 +116,22 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
 
     val failed = stringResource(R.string.scan_capture_failed)
     val scope = rememberCoroutineScope()
-    // Into the cache first; the repository then keeps an upright, size-capped copy.
+    val haptics = rememberHaptics()
+    var shot by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Into the cache first; the repository then keeps an upright, size-capped copy. The shutter
+    // stays off until that copy is queued, so a second tap can't scan the same invoice twice.
     val take = {
+        if (!camera.busy) haptics.confirm()
         camera.take(
-            onSaved = { file -> vm.add({ file.inputStream() }, then = { file.delete() }) },
-            onError = { scope.launch { snackbar.showSnackbar(failed) } },
+            holdUntilDone = true,
+            onSaved = { file ->
+                scope.launch { shot = withContext(Dispatchers.IO) { thumbnail(file) } }
+                vm.add({ file.inputStream() }, then = { file.delete(); camera.done() })
+            },
+            onError = {
+                haptics.reject()
+                scope.launch { snackbar.showSnackbar(failed) }
+            },
         )
     }
 
@@ -115,7 +147,7 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
         // Landscape puts the controls beside the viewfinder, so the frame keeps its height.
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             val wide = maxWidth > maxHeight
-            val finder = @Composable { m: Modifier -> CameraFinder(camera, m) }
+            val finder = @Composable { m: Modifier -> CameraFinder(camera, m) { CaptureFreeze(shot, onGone = { shot = null }) } }
             val gallery = @Composable { compact: Boolean ->
                 SideAction(R.drawable.lucide_image, stringResource(R.string.scan_gallery), stringResource(R.string.scan_gallery_action), compact = compact) {
                     pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -123,7 +155,7 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
             }
             // Staff have no receipts list: an empty slot keeps the shutter centered.
             val list = @Composable { compact: Boolean ->
-                if (ui.canReview) SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview, compact = compact, onClick = onReceipts)
+                if (ui.canReview) SideAction(R.drawable.lucide_receipt_text, stringResource(R.string.scan_receipts), badge = ui.toReview.takeIf { it > 0 } ?: ui.reading, compact = compact, onClick = onReceipts)
                 else if (!compact) Spacer(Modifier.width(72.dp))
             }
             val shutter = @Composable { Shutter(camera, onClick = take) }
@@ -164,6 +196,47 @@ fun ScanScreen(vm: ReceiptsViewModel, onReceipts: () -> Unit) {
         }
     }
 }
+
+/** The shutter's answer, on the picture itself: a quick white flash, then the frame just taken
+ * shrinks toward the Receipts button and is gone. Reduced motion leaves only the haptic. */
+@Composable
+private fun CaptureFreeze(shot: ImageBitmap?, onGone: () -> Unit) {
+    val still = reducedMotion()
+    val flash = remember { Animatable(0f) }
+    val shrink = remember { Animatable(1f) }
+    LaunchedEffect(shot) {
+        if (shot == null) return@LaunchedEffect
+        if (still) {
+            onGone()
+            return@LaunchedEffect
+        }
+        shrink.snapTo(1f)
+        flash.snapTo(0.85f)
+        flash.animateTo(0f, tween(140, easing = Motion.easeOut))
+        shrink.animateTo(0.12f, tween(380, easing = Motion.easeOut))
+        onGone()
+    }
+    if (shot == null || still) return
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            shot,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = shrink.value
+                scaleY = shrink.value
+                alpha = if (shrink.value > 0.9f) 1f else shrink.value / 0.9f + 0.2f
+                transformOrigin = TransformOrigin(0.95f, 1.02f)
+            },
+        )
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = flash.value }.background(Color.White))
+    }
+}
+
+/** A small copy of the photo just taken, for [CaptureFreeze]; null if it can't be read. */
+private fun thumbnail(file: File): ImageBitmap? = runCatching {
+    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })?.asImageBitmap()
+}.getOrNull()
 
 /** Polls only while the app is on screen: a phone in a pocket doesn't keep asking the server. */
 @Composable
@@ -222,7 +295,7 @@ private fun Notes(vm: ReceiptsViewModel, snackbar: SnackbarHostState) {
 /** Recent receipts and where each one is: on the phone, being read, ready to review, saved. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onScanAgain: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     WatchWhileStarted(vm)
     Scaffold(
@@ -249,7 +322,13 @@ fun ReceiptsScreen(vm: ReceiptsViewModel, onBack: () -> Unit, onOpen: (String) -
                 }
                 items(list, key = { it.id.toString() }) { receipt ->
                     val openable = receipt.status == "parsed" || receipt.status == "confirmed"
-                    ReceiptRow(receipt, onOpen = if (openable) ({ onOpen(receipt.id.toString()) }) else null)
+                    ReceiptRow(
+                        receipt,
+                        stuck = receipt.id.toString() in ui.stuck,
+                        onOpen = if (openable) ({ onOpen(receipt.id.toString()) }) else null,
+                        onCheckAgain = vm::refresh,
+                        onScanAgain = onScanAgain,
+                    )
                 }
             }
         }
@@ -270,27 +349,40 @@ private fun OnPhoneRow(ui: ReceiptsUi) {
 }
 
 @Composable
-private fun ReceiptRow(receipt: ReceiptOut, onOpen: (() -> Unit)?) {
-    val day = receipt.receiptDate?.let { LocalDate.parse(it) }
-        ?: OffsetDateTime.parse(receipt.createdAt).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
-    val subtitle = listOfNotNull(ReceiptDay.format(day), receipt.totalCents?.let { money(it.toLong()) }).joinToString(" · ")
-    ListRow(receipt.supplierName ?: stringResource(R.string.receipt_unnamed), subtitle, onOpen) { ReceiptStatus(receipt.status) }
+private fun ReceiptRow(receipt: ReceiptOut, stuck: Boolean, onOpen: (() -> Unit)?, onCheckAgain: () -> Unit, onScanAgain: () -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val created = OffsetDateTime.parse(receipt.createdAt).atZoneSameInstant(zone)
+    val day = receipt.receiptDate?.let { LocalDate.parse(it) } ?: created.toLocalDate()
+    val subtitle = when {
+        stuck -> stringResource(R.string.receipt_slow_body)
+        receipt.status == "failed" -> stringResource(R.string.receipt_failed_body)
+        else -> listOfNotNull(ReceiptDay.format(day), receipt.totalCents?.let { money(it.toLong()) }).joinToString(" · ")
+    }
+    // A receipt nobody has read yet has no supplier: say when it was scanned instead.
+    val title = receipt.supplierName ?: stringResource(R.string.receipt_scanned_at, ScannedAt.format(created))
+    val action = when {
+        stuck -> stringResource(R.string.receipt_check_again) to onCheckAgain
+        receipt.status == "failed" -> stringResource(R.string.receipt_scan_again) to onScanAgain
+        else -> null
+    }
+    ListRow(title, subtitle, onOpen, action = action) { ReceiptStatus(receipt.status, stuck) }
 }
 
 @Composable
-internal fun ReceiptStatus(status: String) {
+internal fun ReceiptStatus(status: String, stuck: Boolean = false) {
     val tokens = LocalTokens.current
-    when (status) {
-        "parsed" -> Status(lucide(R.drawable.lucide_triangle_alert), stringResource(R.string.receipt_status_parsed), tokens.warn, maxLines = 1)
-        "confirmed" -> Status(lucide(R.drawable.lucide_circle_check), stringResource(R.string.receipt_status_confirmed), tokens.ok, maxLines = 1)
-        "failed" -> Status(lucide(R.drawable.lucide_circle_alert), stringResource(R.string.receipt_status_failed), tokens.danger, maxLines = 1)
+    when {
+        status == "parsed" -> Status(lucide(R.drawable.lucide_triangle_alert), stringResource(R.string.receipt_status_parsed), tokens.warn, maxLines = 1)
+        status == "confirmed" -> Status(lucide(R.drawable.lucide_circle_check), stringResource(R.string.receipt_status_confirmed), tokens.ok, maxLines = 1)
+        status == "failed" -> Status(lucide(R.drawable.lucide_circle_alert), stringResource(R.string.receipt_status_failed), tokens.danger, maxLines = 1)
+        stuck -> Status(lucide(R.drawable.lucide_triangle_alert), stringResource(R.string.receipt_status_slow), tokens.warn, maxLines = 1)
         else -> Status(lucide(R.drawable.lucide_loader_circle), stringResource(R.string.receipt_status_reading), tokens.fgMuted, maxLines = 1)
     }
 }
 
 /** A 64dp row: title and subtitle on the left, status on the right; the whole row opens. */
 @Composable
-private fun ListRow(title: String, subtitle: String, onClick: (() -> Unit)?, trailing: @Composable () -> Unit) {
+private fun ListRow(title: String, subtitle: String, onClick: (() -> Unit)?, action: Pair<String, () -> Unit>? = null, trailing: @Composable () -> Unit) {
     val open = stringResource(R.string.receipt_open)
     Row(
         Modifier
@@ -304,6 +396,8 @@ private fun ListRow(title: String, subtitle: String, onClick: (() -> Unit)?, tra
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // A row that can't be opened says what to do instead: the way out is on the row.
+            action?.let { (label, run) -> TextButton(onClick = run, modifier = Modifier.heightIn(min = 48.dp)) { Text(label) } }
         }
         trailing()
     }

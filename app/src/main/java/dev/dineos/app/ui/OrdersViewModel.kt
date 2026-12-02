@@ -9,6 +9,7 @@ import dev.dineos.app.data.LiveState
 import dev.dineos.app.data.OrderRow
 import dev.dineos.app.data.OrdersRepository
 import dev.dineos.app.data.SignOutGate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -45,6 +47,8 @@ data class OrdersUi(
     val totalCents: Long = 0,
     val cancelled: Int = 0,
     val refreshing: Boolean = true,
+    // Nothing to show yet and the first answer is on its way: the totals are blank, not zero.
+    val loading: Boolean = false,
     val offline: Boolean = false,
     val live: LiveState? = null, // null: not streaming (another day, or the screen is out of sight)
     val zone: ZoneId = ZoneId.systemDefault(), // the restaurant's: order times are read in it
@@ -67,6 +71,7 @@ fun ordersUi(rows: List<OrderRow>, day: LocalDate, today: LocalDate, channel: St
         totalCents = kept.sumOf { it.totalCents.toLong() },
         cancelled = shown.size - kept.size,
         refreshing = refreshing,
+        loading = rows.isEmpty() && refreshing,
         offline = offline,
         live = live,
         zone = zone,
@@ -76,6 +81,8 @@ fun ordersUi(rows: List<OrderRow>, day: LocalDate, today: LocalDate, channel: St
 /** The order open in the detail sheet. [items] is null while loading, and stays null with
  * [failed] when the lines couldn't be fetched (the order itself still shows, from the cache). */
 data class OpenOrder(val order: OrderRow, val items: List<OrderItemOut>? = null, val failed: Boolean = false)
+
+private const val ZONE_WAIT_MILLIS = 300L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -106,7 +113,7 @@ class OrdersViewModel @Inject constructor(
     val ui: StateFlow<OrdersUi> =
         combine(rows, channel, refreshing, offline, live) { (d, list), c, busy, off, liveState ->
             ordersUi(list, d, today(), c, busy, off, liveState, zone)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrdersUi(day.value, day.value))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrdersUi(day.value, day.value, loading = true))
 
     private var loading: Job? = null
     private var streaming: Job? = null
@@ -114,6 +121,11 @@ class OrdersViewModel @Inject constructor(
     private var visible = false
     private var refused = false // the server said 403: this person's role has no live feed
     private var lastToday = today()
+
+    // The restaurant's zone arrives with the account. The first load waits briefly for it, so a
+    // screen that opens on a phone in another zone asks the server once, for the right day,
+    // instead of once for the phone's day and again when the zone is known.
+    private val zoneKnown = CompletableDeferred<Unit>()
 
     // Sign-out waits for both: a load or an arriving order would refill the cache it just wiped.
     private val unhook = gate.beforeWipe { loading?.cancelAndJoin(); streaming?.cancelAndJoin() }
@@ -124,12 +136,15 @@ class OrdersViewModel @Inject constructor(
         viewModelScope.launch {
             // Not on null: a wipe empties the account, and a reload then would refill the cache.
             accounts.account.filterNotNull().map { a -> runCatching { ZoneId.of(a.timezone) }.getOrNull() ?: clock.zone }.distinctUntilChanged().collect { z ->
+                val firstAnswer = zoneKnown.complete(Unit)
                 if (z == zone) return@collect
                 val following = day.value == lastToday
                 zone = z
                 lastToday = today()
                 if (following) day.value = lastToday
-                refresh()
+                // A stream still waiting for the zone pulls on opening, with this zone: a second
+                // pull from here would only repeat it.
+                if (!(firstAnswer && streaming?.isActive == true)) refresh()
                 syncStream()
             }
         }
@@ -152,10 +167,11 @@ class OrdersViewModel @Inject constructor(
     /** A newer load cancels the one in flight: tapping back three days must not let a slow
      * reply for an earlier day land last and replace the cache (and the offline flag). */
     fun refresh() {
-        val d = day.value
         loading?.cancel()
         loading = viewModelScope.launch {
             refreshing.value = true
+            withTimeoutOrNull(ZONE_WAIT_MILLIS) { zoneKnown.await() }
+            val d = day.value
             val loaded = repository.load(d, zone)
             ensureActive() // a load cancelled after it failed must not report its failure
             offline.value = !loaded
@@ -167,8 +183,8 @@ class OrdersViewModel @Inject constructor(
     fun selectDay(d: LocalDate) {
         val today = today()
         day.value = if (d.isAfter(today)) today else d
-        refresh()
         syncStream()
+        if (streaming == null) refresh() // today's stream pulls the day itself, see [resume]
     }
 
     /** The screen is on show: keep today's orders live. Called from the screen's lifecycle, so
@@ -177,6 +193,10 @@ class OrdersViewModel @Inject constructor(
         visible = true
         rollOverIfNeeded()
         syncStream()
+        // Today's stream pulls the whole day each time it opens, after it is subscribed, so that
+        // pull is the load: asking as well would fetch the day twice. Another day, or a role with
+        // no stream, has nothing else to do it.
+        if (streaming == null) refresh()
     }
 
     /** The screen left the foreground (another tab, or the app went to the background). */
@@ -211,7 +231,12 @@ class OrdersViewModel @Inject constructor(
         live.value = null
         if (!wanted) return
         streamingDay = d
+        // The stream's first pull is this day's load: until it lands the screen is loading.
+        loading?.cancel()
+        refreshing.value = true
         streaming = viewModelScope.launch {
+            // The restaurant's zone first, so the stream's own pull asks for the right day.
+            withTimeoutOrNull(ZONE_WAIT_MILLIS) { zoneKnown.await() }
             // Past midnight the stream's day is yesterday: move on to the new one.
             launch {
                 delay(Duration.between(clock.instant(), d.plusDays(1).atStartOfDay(zone).toInstant()).toMillis())
@@ -219,9 +244,15 @@ class OrdersViewModel @Inject constructor(
                 refresh()
                 syncStream()
             }
-            repository.live(d, zone).collect {
+            repository.live(d, zone, onPull = { ok ->
+                offline.value = !ok
+                refreshing.value = false
+            }).collect {
                 live.value = it
-                if (it == LiveState.Off) refused = true
+                if (it == LiveState.Off) {
+                    refused = true
+                    refresh() // no stream for this role: the pull is the only way
+                }
             }
         }
     }

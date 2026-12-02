@@ -1,6 +1,13 @@
 package dev.dineos.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,7 +44,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -114,7 +120,6 @@ fun OrdersScreen(vm: OrdersViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val open by vm.open.collectAsStateWithLifecycle()
     var picking by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.refresh() }
     // The connection lives exactly as long as the screen is on show: another tab or the home
     // button closes it, coming back opens it (and pulls what was missed).
     LifecycleStartEffect(Unit) {
@@ -142,6 +147,7 @@ fun OrdersScreen(vm: OrdersViewModel) {
                 item(key = "day") { DayHeader(ui, onPick = { picking = true }) }
                 item(key = "chips") { Chips(ui, vm::selectChannel) }
                 item(key = "line") { HorizontalDivider() }
+                if (ui.loading) item(key = "skeleton") { SkeletonRows(5) }
                 if (ui.orders.isEmpty() && !ui.refreshing) {
                     item(key = "empty") {
                         Text(
@@ -180,14 +186,27 @@ private fun DayHeader(ui: OrdersUi, onPick: () -> Unit) {
             Spacer(Modifier.weight(1f))
             ui.live?.let { LiveBadge(it) }
         }
+        if (ui.loading) {
+            // A zero that isn't one is worse than a blank: bars where the count and the money will be.
+            val loading = stringResource(R.string.loading)
+            val bar = MaterialTheme.colorScheme.surfaceVariant
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 32.dp).clearAndSetSemantics { contentDescription = loading },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f).wrapContentWidth(Alignment.Start)) { Box(Modifier.width(96.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bar)) }
+                Box(Modifier.width(88.dp).height(20.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+            }
+        } else {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                pluralStringResource(R.plurals.orders_count, ui.count, ui.count),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Text(money(ui.totalCents), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    pluralStringResource(R.plurals.orders_count, ui.count, ui.count),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(money(ui.totalCents), style = MaterialTheme.typography.headlineSmall)
+            }
         }
         if (ui.cancelled > 0) {
             Text(

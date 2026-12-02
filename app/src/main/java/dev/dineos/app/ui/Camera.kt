@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -81,8 +82,11 @@ class CameraState internal constructor(
     var busy by mutableStateOf(false)
         private set
 
-    /** Takes a photo into the cache. [onSaved] owns the file afterwards. */
-    fun take(onSaved: (File) -> Unit, onError: () -> Unit) {
+    /** Takes a photo into the cache. [onSaved] owns the file afterwards. The shutter stays off
+     * until the capture is on disk, or, with [holdUntilDone], until the caller says the photo is
+     * safely queued ([done]): a second tap in that gap is what made duplicate receipts. */
+    fun take(holdUntilDone: Boolean = false, onSaved: (File) -> Unit, onError: () -> Unit) {
+        if (busy) return
         busy = true
         val file = File(context.cacheDir, "capture-${System.nanoTime()}.jpg")
         controller.takePicture(
@@ -90,7 +94,7 @@ class CameraState internal constructor(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    busy = false
+                    if (!holdUntilDone) busy = false
                     onSaved(file)
                 }
 
@@ -101,6 +105,11 @@ class CameraState internal constructor(
                 }
             },
         )
+    }
+
+    /** The photo handed to [take] is queued: the shutter works again. */
+    fun done() {
+        busy = false
     }
 
     /** The "Allow camera" button: ask again while Android still lets us, else open Settings,
@@ -150,13 +159,14 @@ fun rememberCamera(): CameraState {
 
 /** The viewfinder, or why there isn't one (no camera; permission off, with the way back on). */
 @Composable
-fun CameraFinder(camera: CameraState, modifier: Modifier = Modifier) {
+fun CameraFinder(camera: CameraState, modifier: Modifier = Modifier, overlay: @Composable BoxScope.() -> Unit = {}) {
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(LocalTokens.current.surfaceSunken)) {
         when {
             !camera.hasCamera -> CameraOff(stringResource(R.string.scan_no_camera), action = null)
             camera.granted -> Viewfinder(camera.controller)
             else -> CameraOff(stringResource(R.string.scan_camera_off_body), action = camera::allow)
         }
+        overlay()
     }
 }
 

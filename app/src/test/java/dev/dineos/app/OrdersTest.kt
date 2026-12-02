@@ -71,6 +71,15 @@ class OrdersUiTest {
     }
 
     @Test
+    fun `no rows and a load on its way is loading, not a day of zero orders`() {
+        assertTrue(ordersUi(emptyList(), Today, Today, null, refreshing = true, offline = false).loading)
+        // Answered, and empty: that really is zero.
+        assertFalse(ordersUi(emptyList(), Today, Today, null, refreshing = false, offline = false).loading)
+        // Kept rows show while the refresh runs.
+        assertFalse(ordersUi(listOf(row("a", "ubereats", 1000)), Today, Today, null, refreshing = true, offline = false).loading)
+    }
+
+    @Test
     fun `a channel chip narrows the list and the total`() {
         val ui = ordersUi(rows, Today, Today, "ubereats", refreshing = false, offline = false)
         assertEquals(listOf("1", "3"), ui.orders.map { it.id })
@@ -138,7 +147,7 @@ class OrdersRepositoryTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrdersViewModelTest {
     private val repository = mockk<OrdersRepository>()
-    private val account = MutableStateFlow<Account?>(null)
+    private val account = MutableStateFlow<Account?>(Account("t", "Spice Route Kitchen", "owner", Toronto.id))
     private val accounts = mockk<AccountRepository>().also { every { it.account } returns account }
     private val cache = MutableStateFlow<List<OrderRow>>(emptyList())
     private val clock = Clock.fixed(Instant.parse("2026-11-29T18:00:00Z"), Toronto)
@@ -163,6 +172,17 @@ class OrdersViewModelTest {
             vm.refresh()
             coVerify { repository.load(Today.plusDays(1), auckland) }
         }
+    }
+
+    @Test
+    fun `opening the screen on a phone in another zone asks the server once, for the restaurant's day`() = runTest {
+        val auckland = ZoneId.of("Pacific/Auckland")
+        account.value = null // the account is still being read from disk
+        val vm = OrdersViewModel(repository, accounts, clock, SignOutGate())
+        vm.refresh() // what the screen does on arrival
+        account.value = Account("t", "Spice Route Kitchen", "owner", auckland.id) // then the zone arrives and reloads
+        coVerify(exactly = 1) { repository.load(any(), any()) }
+        coVerify(exactly = 1) { repository.load(Today.plusDays(1), auckland) }
     }
 
     @Test
