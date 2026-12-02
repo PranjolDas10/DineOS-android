@@ -102,11 +102,11 @@ internal fun LazyListScope.notifyPrompt(show: Boolean, onYes: () -> Unit, onNo: 
 
 /** Who works today and when, in the restaurant's zone. When [loaded] is false (still fetching,
  * or offline with nothing saved) an empty list says nothing: silence isn't "no shifts". */
-internal fun LazyListScope.shiftsSection(shifts: List<ShiftUi>, loaded: Boolean) {
+internal fun LazyListScope.shiftsSection(shifts: List<ShiftUi>, loaded: Boolean, mineOnly: Boolean = false) {
     if (shifts.isEmpty() && !loaded) return
     item(key = "shifts-title") {
         Text(
-            stringResource(R.string.today_shifts_title),
+            stringResource(if (mineOnly) R.string.today_my_shifts_title else R.string.today_shifts_title),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp).semantics { heading() },
         )
@@ -115,24 +115,24 @@ internal fun LazyListScope.shiftsSection(shifts: List<ShiftUi>, loaded: Boolean)
     if (shifts.isEmpty()) {
         item(key = "shifts-empty") {
             Text(
-                stringResource(R.string.today_shifts_empty),
+                stringResource(if (mineOnly) R.string.today_my_shifts_empty else R.string.today_shifts_empty),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             )
         }
     }
-    items(shifts, key = { "shift-${it.id}" }) { ShiftLine(it) }
+    items(shifts, key = { "shift-${it.id}" }) { ShiftLine(it, mineOnly) }
 }
 
 @Composable
-private fun ShiftLine(shift: ShiftUi) {
+private fun ShiftLine(shift: ShiftUi, mineOnly: Boolean) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(shift.name.ifEmpty { stringResource(R.string.shift_unknown) }, style = MaterialTheme.typography.bodyLarge)
+            Text(shift.name.ifEmpty { stringResource(if (mineOnly) R.string.shift_you else R.string.shift_unknown) }, style = MaterialTheme.typography.bodyLarge)
             shift.role?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             shift.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

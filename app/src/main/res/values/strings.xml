@@ -22,7 +22,7 @@
 
     <string name="today_title">Today</string>
     <string name="today_empty_title">No checklist today</string>
-    <string name="today_empty_body">Checklists set up on the dashboard for today show up here.</string>
+    <string name="today_empty_body">Today\'s list hasn\'t been made yet. It appears at the start of the day, or as soon as a checklist is set up on the dashboard.</string>
     <string name="today_empty_offline">Can\'t reach the server, and nothing is saved on this phone yet. Pull down to try again.</string>
     <string name="today_low_one">%1$s low</string>
     <string name="today_out_one">%1$s out</string>
@@ -36,6 +36,8 @@
     </plurals>
     <string name="today_shifts_title">Shifts today</string>
     <string name="today_shifts_empty">No shifts scheduled today.</string>
+    <string name="today_my_shifts_title">My shifts today</string>
+    <string name="today_my_shifts_empty">You\'re not scheduled today.</string>
     <string name="shift_range">%1$s – %2$s</string>
     <string name="shift_unknown">Unassigned</string>
     <string name="shift_you">You</string>
@@ -114,8 +116,8 @@
     <string name="receipt_status_slow">Taking longer</string>
     <string name="receipt_slow_body">Taking longer than usual. We keep checking and show it here when it\'s ready.</string>
     <string name="receipt_check_again">Check again</string>
-    <string name="receipt_failed_body">We couldn\'t read this one. Scan it again.</string>
-    <string name="receipt_scan_again">Scan again</string>
+    <string name="receipt_failed_body">We couldn\'t read this one. Try again.</string>
+    <string name="receipt_try_again">Try again</string>
     <string name="receipt_status_failed">Couldn\'t read</string>
     <string name="receipt_status_confirmed">Saved</string>
     <string name="receipt_open">Open receipt</string>
@@ -421,6 +423,10 @@
     <string name="alerts_empty_body">Overdue checklists, low stock and price changes show up here.</string>
     <string name="alerts_failed">Couldn\'t load alerts. Pull down to try again.</string>
     <string name="alerts_new">New</string>
+    <plurals name="alerts_unread">
+        <item quantity="one">%d unread alert</item>
+        <item quantity="other">%d unread alerts</item>
+    </plurals>
     <string name="more_alerts">Alerts</string>
     <string name="more_section_people">People</string>
     <string name="more_section_kitchen">Kitchen and costs</string>

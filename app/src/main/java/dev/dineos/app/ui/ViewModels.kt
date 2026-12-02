@@ -166,6 +166,8 @@ data class TodayUi(
     val shifts: List<ShiftUi> = emptyList(),
     // True once a shift fetch has succeeded: only then is an empty list "no shifts today".
     val shiftsKnown: Boolean = false,
+    // Staff see only their own shifts (the schedule is managers'), under a different title.
+    val mineOnly: Boolean = false,
     val sync: SyncState = SyncState.Synced,
     val refreshing: Boolean = true,
 )
@@ -212,7 +214,8 @@ class TodayViewModel @Inject constructor(
     private val gate: SignOutGate,
 ) : ViewModel() {
     private val refreshing = MutableStateFlow(true)
-    private val shiftsKnown = MutableStateFlow(false)
+    // null until a shift fetch has worked; then whether it was the staff's own shifts only.
+    private val shiftsLoaded = MutableStateFlow<Boolean?>(null)
     private var refreshJob: Job? = null
     private val dropped = Channel<Unit>(Channel.BUFFERED)
 
@@ -238,8 +241,8 @@ class TodayViewModel @Inject constructor(
         }
 
     val ui: StateFlow<TodayUi> =
-        combine(checklist, stock.items, schedule.shifts, minute, shiftsKnown) { base, items, shifts, now, known ->
-            base.copy(lowStock = lowStock(items), shifts = todaysShifts(shifts, now), shiftsKnown = known)
+        combine(checklist, stock.items, schedule.shifts, minute, shiftsLoaded) { base, items, shifts, now, mine ->
+            base.copy(lowStock = lowStock(items), shifts = todaysShifts(shifts, now), shiftsKnown = mine != null, mineOnly = mine == true)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUi())
 
     /** The three things this screen reads, fetched side by side: a slow shift list must not hold
@@ -252,10 +255,14 @@ class TodayViewModel @Inject constructor(
                 coroutineScope {
                     launch { repository.sync() }
                     launch { stock.sync() }
-                    // Staff get 403 on shifts: don't ask. The role is fetched first when this is the first run.
+                    // Staff get 403 on the schedule: they ask for their own shifts instead. The role is
+                    // fetched first when this is the first run; unknown still asks for nothing.
                     launch {
                         val role = accounts.role() ?: run { accounts.refresh(); accounts.role() }
-                        if (role.manages && schedule.load()) shiftsKnown.value = true
+                        if (role != null) {
+                            val mine = !role.manages
+                            if (schedule.load(mineOnly = mine)) shiftsLoaded.value = mine
+                        }
                     }
                 }
             } finally {

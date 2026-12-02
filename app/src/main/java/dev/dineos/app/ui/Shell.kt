@@ -52,7 +52,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -121,6 +127,21 @@ private enum class Tab(val kind: TabKind, val route: Any, @param:StringRes val l
     Count(TabKind.Count, CountGraph, R.string.tab_count, R.drawable.lucide_package),
     Orders(TabKind.Orders, OrdersRoute, R.string.tab_orders, R.drawable.lucide_receipt_text),
     More(TabKind.More, MoreGraph, R.string.tab_more, R.drawable.lucide_menu),
+}
+
+/** A tab's icon; More carries the unread-alerts count as a badge (a number, so not color alone). */
+@Composable
+private fun TabIcon(tab: Tab, unread: Int) {
+    val icon = @Composable { Icon(painterResource(tab.icon), contentDescription = null) }
+    if (tab == Tab.More && unread > 0) {
+        val description = pluralStringResource(R.plurals.alerts_unread, unread, unread)
+        BadgedBox(
+            badge = { Badge { Text(if (unread > 99) "99+" else unread.toString()) } },
+            modifier = Modifier.semantics { contentDescription = description },
+        ) { icon() }
+    } else {
+        icon()
+    }
 }
 
 /** The signed-in app: a bottom bar over five tabs. Back from any tab returns to Today, and Back
@@ -193,6 +214,12 @@ fun AppShell(
         }
     }
 
+    // The More tab's badge: unread alerts, one number from the server, asked again whenever the
+    // app comes back or the screen changes (a push can land while it is open).
+    val unread by alerts.unread.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) { alerts.refreshUnread(); onPauseOrDispose {} }
+    LaunchedEffect(entry?.destination?.route) { alerts.refreshUnread() }
+
     val conflicts by edits.conflicts.collectAsStateWithLifecycle()
     val openConflicts = { nav.navigate(ConflictsRoute) { launchSingleTop = true } }
     // A refused op is read and discarded on the Sync status screen, under More.
@@ -218,7 +245,7 @@ fun AppShell(
                         NavigationBarItem(
                             selected = isSelected(tab),
                             onClick = { openTab(tab) },
-                            icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                            icon = { TabIcon(tab, unread) },
                             label = { Text(stringResource(tab.label), maxLines = 1, fontSize = labelSize) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.onSurface,
@@ -247,7 +274,7 @@ fun AppShell(
                     NavigationRailItem(
                         selected = isSelected(tab),
                         onClick = { openTab(tab) },
-                        icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                        icon = { TabIcon(tab, unread) },
                         label = { Text(stringResource(tab.label), maxLines = 1, fontSize = labelSize) },
                         modifier = Modifier.heightIn(min = 56.dp),
                         colors = NavigationRailItemDefaults.colors(
@@ -294,7 +321,7 @@ fun AppShell(
             }
             navigation<ScanGraph>(startDestination = ScanRoute) {
                 composable<ScanRoute> { ScanScreen(receipts, onReceipts = { nav.navigate(ReceiptsRoute) }) }
-                composable<ReceiptsRoute> { ReceiptsScreen(receipts, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(ReviewRoute(it)) }, onScanAgain = { nav.popBackStack(ScanRoute, inclusive = false) }) }
+                composable<ReceiptsRoute> { ReceiptsScreen(receipts, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(ReviewRoute(it)) }) }
                 composable<ReviewRoute> { entry ->
                     ReviewScreen(
                         review,
@@ -313,7 +340,7 @@ fun AppShell(
             composable<OrdersRoute> { OrdersScreen(orders) }
             navigation<MoreGraph>(startDestination = MoreRoute) {
                 composable<MoreRoute> {
-                    MoreScreen(more) { entry ->
+                    MoreScreen(more, unread) { entry ->
                         nav.navigate(
                             when (entry) {
                                 MoreEntry.Schedule -> ScheduleRoute
