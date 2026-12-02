@@ -83,6 +83,8 @@
 
     <!-- Receipts list -->
     <string name="back">Back</string>
+    <string name="undo">Undo</string>
+    <string name="tick_done">Ticked %1$s</string>
     <string name="receipts_title">Receipts</string>
     <string name="receipts_offline">Offline. The list needs a connection; photos you take still queue.</string>
     <string name="receipts_empty">No receipts yet. Photos you scan show up here while they\'re read.</string>
@@ -92,6 +94,12 @@
     <string name="receipt_status_sending">Sending…</string>
     <string name="receipt_status_reading">Reading…</string>
     <string name="receipt_status_parsed">Ready to review</string>
+    <string name="receipt_scanned_at">Scanned %1$s</string>
+    <string name="receipt_status_slow">Taking longer</string>
+    <string name="receipt_slow_body">Taking longer than usual. We keep checking and show it here when it\'s ready.</string>
+    <string name="receipt_check_again">Check again</string>
+    <string name="receipt_failed_body">We couldn\'t read this one. Scan it again.</string>
+    <string name="receipt_scan_again">Scan again</string>
     <string name="receipt_status_failed">Couldn\'t read</string>
     <string name="receipt_status_confirmed">Saved</string>
     <string name="receipt_open">Open receipt</string>

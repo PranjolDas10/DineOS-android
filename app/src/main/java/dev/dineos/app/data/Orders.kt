@@ -181,8 +181,9 @@ class OrdersRepository @Inject constructor(private val api: OrdersApi, private v
      * connection drops it reconnects with backoff, resuming from the last event seen, and pulls
      * the day again on every failed attempt so the feed still moves while the stream is down. A
      * 403 ends it with [LiveState.Off]. Cancel the collector to stop (the screen is no longer
-     * visible); nothing runs in the background. */
-    fun live(day: LocalDate, zone: ZoneId, delayFor: (Int) -> Long = ::reconnectDelayMillis): Flow<LiveState> = flow {
+     * visible); nothing runs in the background. [onPull] hears how each of those pulls went, so a
+     * screen that leaves the first load to the stream still knows when it has one. */
+    fun live(day: LocalDate, zone: ZoneId, delayFor: (Int) -> Long = ::reconnectDelayMillis, onPull: (Boolean) -> Unit = {}): Flow<LiveState> = flow {
         var lastId: String? = null
         var failures = 0
         emit(LiveState.Connecting)
@@ -193,7 +194,7 @@ class OrdersRepository @Inject constructor(private val api: OrdersApi, private v
                         StreamEvent.Open -> {
                             failures = 0
                             emit(LiveState.Live)
-                            load(day, zone)
+                            onPull(load(day, zone))
                         }
                         is StreamEvent.Order -> {
                             // The cache holds one day; an order from another day (after midnight,
@@ -211,7 +212,7 @@ class OrdersRepository @Inject constructor(private val api: OrdersApi, private v
                 // fall through: same as a clean close
             }
             emit(LiveState.Reconnecting)
-            load(day, zone)
+            onPull(load(day, zone))
             delay(delayFor(failures++))
         }
     }

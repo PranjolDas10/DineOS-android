@@ -213,8 +213,10 @@ class TodayViewModel @Inject constructor(
     }
 
     /** Never waits for the network: the tap lands in the local database and the UI follows. */
-    fun toggle(row: ItemRow) {
-        viewModelScope.launch { repository.check(row, !row.checked) }
+    fun toggle(row: ItemRow) = setChecked(row, !row.checked)
+
+    fun setChecked(row: ItemRow, checked: Boolean) {
+        viewModelScope.launch { repository.check(row, checked) }
     }
 
     /** Photo proof from the camera screen: checks the item off with the photo attached. */

@@ -291,7 +291,7 @@ fun AppShell(
             }
             navigation<ScanGraph>(startDestination = ScanRoute) {
                 composable<ScanRoute> { ScanScreen(receipts, onReceipts = { nav.navigate(ReceiptsRoute) }) }
-                composable<ReceiptsRoute> { ReceiptsScreen(receipts, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(ReviewRoute(it)) }) }
+                composable<ReceiptsRoute> { ReceiptsScreen(receipts, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(ReviewRoute(it)) }, onScanAgain = { nav.popBackStack(ScanRoute, inclusive = false) }) }
                 composable<ReviewRoute> { entry ->
                     ReviewScreen(
                         review,

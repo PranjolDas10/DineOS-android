@@ -50,14 +50,47 @@ class ScreensUiTest {
         every { photoDropped } returns emptyFlow()
     }
 
-    @Test fun `tapping a checklist line checks it off`() {
+    @Test fun `tapping the circle checks a line off and offers undo`() {
         val vm = today(TodayUi(runs = listOf(run), refreshing = false))
         rule.setContent { DineTheme { TodayScreen(vm, onProve = {}, onLowStock = {}) } }
 
         rule.onNodeWithText("0 / 1").assertIsDisplayed()
-        rule.onNodeWithText("Fryer off, oil filtered").performClick()
+        rule.onNodeWithContentDescription("Fryer off, oil filtered").performClick()
 
         verify { vm.toggle(row) }
+        rule.onNodeWithText("Ticked Fryer off, oil filtered").assertIsDisplayed()
+        rule.onNodeWithText("Undo").performClick()
+        verify { vm.setChecked(row, false) }
+    }
+
+    @Test fun `a thumb landing on the words does not record anything`() {
+        val vm = today(TodayUi(runs = listOf(run), refreshing = false))
+        rule.setContent { DineTheme { TodayScreen(vm, onProve = {}, onLowStock = {}) } }
+
+        rule.onNodeWithText("Fryer off, oil filtered").performClick()
+
+        verify(exactly = 0) { vm.toggle(any()) }
+    }
+
+    private fun receipt(status: String, n: Long) = dev.dineos.api.model.ReceiptOut(
+        id = java.util.UUID(n, n), status = status, supplierName = null, receiptDate = null, totalCents = null, model = null,
+        promptVersion = null, inputTokens = null, outputTokens = null, failureReason = null, version = 1,
+        createdAt = "2026-12-01T10:00:00Z", updatedAt = "2026-12-01T10:00:00Z",
+    )
+
+    @Test fun `a receipt stuck reading and one that failed each offer a way out`() {
+        val stuck = receipt("uploaded", 1)
+        val vm = mockk<ReceiptsViewModel>(relaxed = true) {
+            every { ui } returns MutableStateFlow(ReceiptsUi(receipts = listOf(stuck, receipt("failed", 2)), refreshing = false, stuck = setOf(stuck.id.toString())))
+        }
+        var scanned = false
+        rule.setContent { DineTheme { ReceiptsScreen(vm, onBack = {}, onOpen = {}, onScanAgain = { scanned = true }) } }
+
+        rule.onNodeWithText("Taking longer than usual", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Check again").performClick()
+        verify { vm.refresh() }
+        rule.onNodeWithText("Scan again").performClick()
+        assert(scanned)
     }
 
     @Test fun `the camera button on a line asks for photo proof of that line`() {
