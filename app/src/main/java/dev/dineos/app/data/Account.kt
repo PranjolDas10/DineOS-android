@@ -100,6 +100,12 @@ class AccountRepository @Inject constructor(private val auth: AuthApi, private v
     private class Fetched(val at: Long, val me: Me)
 
     private var fetched: Fetched? = null
+
+    // Monotonic: a wall clock set back must not keep a reply fresh forever.
+    private fun now() = System.nanoTime() / 1_000_000
+
+    /** Forget the last reply. A switch calls this so the account it fetches next is never the old one. */
+    suspend fun invalidate() = flight.withLock { fetched = null }
     private val flight = Mutex()
 
     /** /auth/me, answered from the last reply when that is [maxAgeMillis] old or less. The app
@@ -110,7 +116,7 @@ class AccountRepository @Inject constructor(private val auth: AuthApi, private v
      * Null when the server couldn't be reached or answered with an error. */
     suspend fun me(maxAgeMillis: Long = MeFreshMillis): Me? = flight.withLock {
         val saved = prefs.account.first()?.tenantId
-        fetched?.takeIf { System.currentTimeMillis() - it.at < maxAgeMillis && it.me.tenantId.toString() == saved }?.let { return@withLock it.me }
+        fetched?.takeIf { now() - it.at < maxAgeMillis && it.me.tenantId.toString() == saved }?.let { return@withLock it.me }
         val me = try {
             auth.me().body()
         } catch (_: IOException) {
@@ -118,7 +124,7 @@ class AccountRepository @Inject constructor(private val auth: AuthApi, private v
         } catch (_: SerializationException) {
             null
         }
-        fetched = me?.let { Fetched(System.currentTimeMillis(), it) }
+        fetched = me?.let { Fetched(now(), it) }
         me
     }
 

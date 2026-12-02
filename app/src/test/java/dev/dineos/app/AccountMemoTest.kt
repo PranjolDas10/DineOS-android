@@ -88,6 +88,18 @@ class AccountMemoTest {
     }
 
     @Test
+    fun `invalidate forgets the reply even when the saved account is unchanged`() = runTest {
+        coEvery { auth.me() } returns Response.success(me())
+        savedAs(tenant)
+        repository.me()
+
+        repository.invalidate()
+        repository.me()
+
+        coVerify(exactly = 2) { auth.me() }
+    }
+
+    @Test
     fun `a failed ask is null and is not remembered`() = runTest {
         savedAs(tenant)
         coEvery { auth.me() } throws IOException("no signal")

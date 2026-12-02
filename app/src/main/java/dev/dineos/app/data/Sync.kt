@@ -29,16 +29,20 @@ class SyncScheduler @Inject constructor(private val work: WorkManager) {
      * queues it touched, so a shelf count sends and re-reads the stock and nothing else; no
      * names means all of them. */
     fun request(vararg queues: Queue) {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setInputData(workDataOf(QUEUES to queues.map { it.name }.toTypedArray()))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
-            .build()
-        // Append, not KEEP: a sync reads its queue once when it starts, so an op made while one
-        // is running would never be sent if KEEP dropped the new request. A burst of taps chains
-        // a few runs instead, which costs nothing: every push is idempotent and holds a lock, so
-        // the extra runs find empty queues and just re-pull.
-        work.enqueueUniqueWork("sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        // One chain per queue: a run that keeps failing (a 5xx on a count) holds back its own
+        // chain only, never a tick or an edit queued behind it on another.
+        for (queue in queues.ifEmpty { Queue.entries.toTypedArray() }) {
+            val request = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setInputData(workDataOf(QUEUES to arrayOf(queue.name)))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+                .build()
+            // Append, not KEEP: a sync reads its queue once when it starts, so an op made while one
+            // is running would never be sent if KEEP dropped the new request. A burst of taps chains
+            // a few runs instead, which costs nothing: every push is idempotent and holds a lock, so
+            // the extra runs find empty queues and just re-pull.
+            work.enqueueUniqueWork("sync-${queue.name}", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
     }
 }
 

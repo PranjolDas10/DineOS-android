@@ -89,6 +89,7 @@ class RestaurantSwitcher @Inject constructor(
             runCatching { local.wipe() }
             if (!session.replace(current.refresh, Tokens(pair.accessToken, pair.refreshToken))) return@withContext SwitchResult.Refused
             // /me gives the role the whole UI is gated on; a weak signal gets a second try.
+            accounts.invalidate()
             if (!accounts.refresh()) accounts.refresh()
             push.register()
             SwitchResult.Done
