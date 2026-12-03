@@ -64,6 +64,7 @@ import dev.dineos.api.model.WasteOut
 import dev.dineos.app.R
 import dev.dineos.app.data.WeekShift
 import dev.dineos.app.ui.theme.LocalTokens
+import dev.dineos.app.ui.theme.Tokens
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -245,6 +246,13 @@ fun DishScreen(vm: ReferenceViewModel, id: String, onBack: () -> Unit) {
     }
 }
 
+/** Emerald only for money kept: a margin above zero. Zero keeps nothing, so it stays neutral ink. */
+internal fun marginColor(marginCents: Int?, ink: Color, tokens: Tokens): Color = when {
+    marginCents == null || marginCents == 0 -> ink
+    marginCents < 0 -> tokens.danger
+    else -> tokens.gain
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.dishBody(dish: DishCost) {
     item(key = "head") {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -260,12 +268,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dishBody(dish: DishCo
                     R.string.dish_margin,
                     margin?.let { money(it.toLong()) } ?: "—",
                     Modifier.weight(1f),
-                    color = when {
-                        margin == null -> MaterialTheme.colorScheme.onSurface
-                        margin < 0 -> tokens.danger
-                        else -> tokens.gain
-                    },
+                    color = marginColor(margin, MaterialTheme.colorScheme.onSurface, tokens),
                 )
+            }
+            // Red alone is not enough (WCAG 1.4.1): a loss also says so in words.
+            if ((dish.marginCents ?: 0) < 0) {
+                Status(ImageVector.vectorResource(R.drawable.lucide_triangle_alert), stringResource(R.string.dish_loss), LocalTokens.current.danger)
             }
             pct(dish.foodCostPct)?.let { Text(stringResource(R.string.dish_food_cost) + ": " + it, style = MaterialTheme.typography.bodyLarge) }
             if (dish.recipeName == null) Text(stringResource(R.string.dish_no_recipe), color = MaterialTheme.colorScheme.onSurfaceVariant)

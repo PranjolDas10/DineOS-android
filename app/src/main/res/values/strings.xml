@@ -343,6 +343,7 @@
     <string name="dish_cost">Cost</string>
     <string name="dish_margin">Margin</string>
     <string name="dish_food_cost">Food cost</string>
+    <string name="dish_loss">Sold at a loss</string>
     <string name="dish_no_cost">Not costed yet</string>
     <string name="dish_no_cost_body">Some ingredients have no price. Confirm an invoice that includes them.</string>
     <string name="dish_no_recipe">No recipe attached to this dish.</string>
