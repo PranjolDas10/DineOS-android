@@ -263,7 +263,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dishBody(dish: DishCo
                     color = when {
                         margin == null -> MaterialTheme.colorScheme.onSurface
                         margin < 0 -> tokens.danger
-                        else -> tokens.accentText
+                        else -> tokens.gain
                     },
                 )
             }
