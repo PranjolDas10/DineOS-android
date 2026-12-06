@@ -72,8 +72,8 @@ class UploadFailureTest {
 class RestaurantFormTest {
     @Test
     fun `the form catches what the server would refuse`() {
-        assertNull(restaurantProblem("Curry Original", "America/Toronto", "CAD"))
-        assertNull(restaurantProblem("Curry Original", "UTC", "cad"))
+        assertNull(restaurantProblem("Spice Route Kitchen", "America/Toronto", "CAD"))
+        assertNull(restaurantProblem("Spice Route Kitchen", "UTC", "cad"))
         assertEquals(R.string.restaurant_bad_name, restaurantProblem("  ", "America/Toronto", "CAD"))
         assertEquals(R.string.restaurant_bad_name, restaurantProblem("x".repeat(101), "America/Toronto", "CAD"))
         assertEquals(R.string.restaurant_bad_timezone, restaurantProblem("A", "Toronto", "CAD"))
@@ -87,16 +87,16 @@ class RestaurantRepositoryTest {
     private val api = mockk<RestaurantApi>()
     private val accounts = mockk<AccountRepository>(relaxed = true)
     private val repository = RestaurantRepository(api, accounts)
-    private val current = RestaurantOut(name = "Curry Original", timezone = "America/Toronto", currency = "CAD", version = 3)
+    private val current = RestaurantOut(name = "Spice Route Kitchen", timezone = "America/Toronto", currency = "CAD", version = 3)
 
     @Test
     fun `sends only what changed, against the version it was read at`() = runTest {
         val patch = slot<RestaurantPatch>()
-        coEvery { api.updateRestaurant(capture(patch), "\"3\"") } returns Response.success(current.copy(name = "Curry Original Downtown", version = 4))
+        coEvery { api.updateRestaurant(capture(patch), "\"3\"") } returns Response.success(current.copy(name = "Spice Route Kitchen Downtown", version = 4))
 
-        val result = repository.save(current, " Curry Original Downtown ", "America/Toronto", "cad")
+        val result = repository.save(current, " Spice Route Kitchen Downtown ", "America/Toronto", "cad")
 
-        assertEquals(RestaurantPatch(name = "Curry Original Downtown", timezone = null, currency = null), patch.captured)
+        assertEquals(RestaurantPatch(name = "Spice Route Kitchen Downtown", timezone = null, currency = null), patch.captured)
         assertEquals(4, (result as RestaurantSaved.Done).restaurant.version)
         coVerify { accounts.refresh() } // the name in More follows
     }
