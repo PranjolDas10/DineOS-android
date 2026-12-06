@@ -41,6 +41,16 @@ Also built:
 
 <table>
 <tr>
+<td width="33%"><img src="docs/screenshots/orders.png" alt="Orders: today's 69 orders and total, a Live indicator, channel filters and the order list"></td>
+<td width="33%"><img src="docs/screenshots/scan.png" alt="Scan invoice: camera viewfinder with framing tip, shutter, gallery and receipts with a count badge"></td>
+<td width="33%"><img src="docs/screenshots/scan-review.png" alt="Check receipt: a sum warning, two lines to review least sure first with confidence, and one line that looks right with Accept 1"></td>
+</tr>
+<tr>
+<td><b>Orders.</b> Every channel live in one list, filtered by channel, with the day's total.</td>
+<td><b>Scan.</b> One tap to the camera; the photo uploads in the background. (The emulator's camera shows a test room.)</td>
+<td><b>Check receipt.</b> Least-sure lines first, a sum check against the total, Accept for the rest.</td>
+</tr>
+<tr>
 <td width="33%"><img src="docs/screenshots/f4-more-light.png" alt="More: restaurant switcher, schedule, customers, recipes and costs, purchase orders, suppliers, waste log, price alerts and alerts"></td>
 <td width="33%"><img src="docs/screenshots/today-shifts-role.png" alt="Today: the rest of the closing checklist and today's shifts with each person's role"></td>
 <td width="33%"><img src="docs/screenshots/f4-customer-light.png" alt="Customer: orders, spend, average, where and what they order"></td>
