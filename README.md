@@ -37,6 +37,35 @@ Also built:
 - **Failed receipts can be retried** from the receipt list, and a scan that times out says so instead of spinning.
 - **Secure sign-in.** Tokens are encrypted with an Android Keystore key; expired sessions refresh once however many requests fail together.
 
+## Screenshots
+
+<table>
+<tr>
+<td width="33%"><img src="docs/screenshots/f4-more-light.png" alt="More: restaurant switcher, schedule, customers, recipes and costs, purchase orders, suppliers, waste log, price alerts and alerts"></td>
+<td width="33%"><img src="docs/screenshots/today-shifts-role.png" alt="Today: the rest of the closing checklist and today's shifts with each person's role"></td>
+<td width="33%"><img src="docs/screenshots/f4-customer-light.png" alt="Customer: orders, spend, average, where and what they order"></td>
+</tr>
+<tr>
+<td><b>More.</b> Everything off the main tabs, grouped by job.</td>
+<td><b>Shifts today.</b> Who is on, their role and hours, in the restaurant's timezone.</td>
+<td><b>Customer.</b> Read-only history built from order events: channel mix and favorite dishes.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/suppliers-contact-light.png" alt="Suppliers with contact name, tap-to-call and email, and an edit action"></td>
+<td><img src="docs/screenshots/count-areas-light.png" alt="Stock count grouped by storage area with par levels and an OK or Low status per item"></td>
+<td><img src="docs/screenshots/f4-today-dark.png" alt="Today in dark mode"></td>
+</tr>
+<tr>
+<td><b>Suppliers.</b> Tap to call or email; edits work offline and merge on conflict.</td>
+<td><b>Count by area.</b> Grouped by storage area (walk-in, dry storage), so a count follows the walk.</td>
+<td><b>Today, dark.</b> Same tokens as the web dashboard.</td>
+</tr>
+</table>
+
+<img src="docs/screenshots/f4-count-landscape-dark.png" alt="Stock count in landscape on a wide screen with a navigation rail instead of the bottom bar">
+
+<b>Wide screens.</b> In landscape, on foldables and on tablets the bottom bar becomes a navigation rail.
+
 ## Architecture
 
 ```mermaid
