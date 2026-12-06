@@ -24,17 +24,18 @@ The owner's phone app for [DineOS](https://github.com/PranjolDas10/DineOS), the 
 | **Today** | The day's closing checklists with progress and due time, optional photo proof per item, the worst low-stock item (tap to open Count on "Low & out"), and today's shifts in the restaurant's timezone. Readable offline from a Room cache. |
 | **Scan** | CameraX capture or the photo picker, normalized (upright, at most 2400 px) and queued in Room. WorkManager presigns, uploads straight to storage and creates the receipt with a phone-generated UUIDv7, so a retry cannot create a second one. Then a review screen with the web rules: worst confidence first, percentage per line, "Review" flag, Accept N, a line sheet with an ingredient picker, and an `If-Match` confirm. |
 | **Count** | Stock list with filters (All, Low & out, Not counted), par levels, 64 dp steppers for wet hands, a delta preview, and a waste log with reason, note and photo. Counts and waste are queued as idempotent operations. |
-| **Orders** | The day's feed with channel chips (All, Uber Eats, DoorDash, Pickup, Dine-in), an order sheet, a day total that leaves out cancelled orders, day arrows and a date picker. The last viewed day is cached in Room. |
-| **More** | Schedule (week, read-only), Recipes and costs (per dish, with cost share bars and margin), Suppliers (tap to call), Waste log, Price alerts, Alerts, Sync status (per-queue counts, last sync, Sync now), Settings (theme: system, light, dark; sign out). |
+| **Orders** | The day's feed with channel chips (All, Uber Eats, DoorDash, Pickup, Dine-in), live over the backend's Server-Sent Events stream (resumes with `Last-Event-ID`), an order sheet, a day total that leaves out cancelled orders, day arrows and a date picker. The last viewed day is cached in Room. |
+| **More** | Purchase orders (suggested per supplier, with a Reorder shortcut on Today), Schedule (week, read-only; staff see their own shifts), Recipes and costs (per dish, with cost share bars and margin), Suppliers (tap to call or email), Customers (read-only), Waste log, Price alerts, Alerts with an unread badge, Sync status (per-queue counts, last sync, Sync now, refused changes with their reason), Settings (restaurant details, theme: system, light, dark; sign out). |
 
 Also built:
 
 - **Several restaurants and roles.** A restaurant switcher that drains the sync queues first and refuses to switch with unsent changes; staff accounts see a reduced app.
 - **Push (Firebase Cloud Messaging).** A channel per alert kind, deep links into the right screen, token registration and removal on sign-in and sign-out. Off until `google-services.json` is added (below).
-- **Sync that is always visible.** A chip says Synced, N to send, or Offline.
+- **Sync that is always visible.** A chip says Synced, N to send, or Offline. A change the server refuses (for example a count on an ingredient someone deleted) leaves the queue at once and stays on the Sync screen with its reason until it is discarded.
+- **Offline record edits with a conflict merge screen.** Par levels, reorder points and supplier details are edited offline against the version they were read at, and sent with `If-Match`. On a 412 the app runs a three-way merge (base, mine, theirs): fields only one side changed merge on their own; a field both changed to different values goes to a merge screen that asks "mine or theirs" per field.
+- **Phones, tablets and landscape.** A bottom bar on phones and a navigation rail on wider screens.
+- **Failed receipts can be retried** from the receipt list, and a scan that times out says so instead of spinning.
 - **Secure sign-in.** Tokens are encrypted with an Android Keystore key; expired sessions refresh once however many requests fail together.
-
-Not built yet: the conflict merge screen for record edits (field-by-field "mine or theirs" after a 412), consuming the backend's live order stream (Orders loads on open and on day change), and a navigation rail for tablets and landscape.
 
 ## Architecture
 
@@ -76,12 +77,13 @@ flowchart LR
 | Auth | Access token in memory, refresh on 401 behind a lock (`TokenRefresher`), tokens at rest encrypted by a Keystore key |
 | Min / target SDK | 26 / 36 |
 
-Four ideas carry the offline behavior:
+Five ideas carry the offline behavior:
 
 1. **Ops, not state.** A tap becomes a pending op with an id made on the phone (UUIDv7) and the time it happened. The server stores each op once, so retries, duplicates and late arrivals are harmless. Stock changes are deltas, which commute, so two phones never conflict.
 2. **One transaction per change.** The visible row and the queued op change together.
 3. **Unsent ops win locally.** When a refresh lands before the queue is sent, the merge re-applies the queue on top of the server's list, so nothing flickers back.
 4. **Photos are two steps.** The photo is a file plus a queue row; the worker presigns, PUTs, then attaches the object key. A 404 on attach means the parent record has not synced yet, so the op waits.
+5. **Edits are versioned, deltas are not.** Stock changes commute and never conflict. Record edits do, so they carry the version they started from, and a stale one is merged three ways (`data/Merge.kt`, a pure function with a unit test per case) instead of overwriting.
 
 ## Metrics
 
@@ -89,8 +91,8 @@ Real measurements only.
 
 | Metric | Value |
 |---|---|
-| JVM unit tests | 97 `@Test` functions (JUnit, MockK, Turbine, coroutines-test), run in CI |
-| Cold start, battery, sync latency | TBD, measure |
+| JVM tests | 240 `@Test` functions (JUnit, MockK, Turbine, coroutines-test, Robolectric Compose UI tests), run in CI |
+| Cold start, battery, sync latency | TBD, measure (`reportFullyDrawn` and baseline-profile tooling are in place) |
 | Crash-free sessions | TBD, measure |
 
 ## Run it
